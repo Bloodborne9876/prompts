@@ -9,6 +9,7 @@
 """
 import base64
 import csv
+import hashlib
 import io
 import json
 import re
@@ -63,6 +64,15 @@ def check_name(name: str) -> str:
     if BAD_NAME.search(name):
         raise HTTPException(400, f"不正な名前: {name}")
     return name
+
+
+def seed_hash(date_str: str, seed: int) -> str:
+    """date_str+seed から決定論的な短いハッシュ (時刻を含まないので同一seedなら常に同じ値)"""
+    return hashlib.sha1(f"{date_str}_{seed}".encode()).hexdigest()[:8]
+
+
+def make_file_stem(date_str: str, time_str: str, seed: int) -> str:
+    return f"{date_str}_{time_str}_{seed}_{seed_hash(date_str, seed)}"
 
 
 def join_tags(*parts):
@@ -263,7 +273,8 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
                     seed = base + (i if step_own else len(jobs))
 
             date_str = time.strftime("%Y%m%d")
-            plan_file = f"{date_str}_{seed}.png" if seed >= 0 else f"{date_str}_random.png"
+            plan_file = (f"{make_file_stem(date_str, time.strftime('%H%M%S'), seed)}.png"
+                         if seed >= 0 else f"{date_str}_random.png")
             jobs.append({
                 "step": idx, "nn": nn, "situId": situ["id"], "seq": i + 1,
                 "width": size["width"], "height": size["height"],
@@ -291,10 +302,14 @@ def build_payload(job, recipe, settings):
         "steps": int(job.get("steps") or gen["steps"]), "cfg_scale": gen["cfg_scale"],
         # Forge Neo: distilled_cfg_scale = UIの「Shift」。未指定だとAPI既定3.5になりWebUIと絵が変わる
         "distilled_cfg_scale": gen.get("shift", 3.5),
-        "hr_distilled_cfg": gen.get("shift", 3.5),
+        # Hires側は base と別値になりうる (WebUIの「Hires Shift」「Hires CFG Scale」)。
+        # hr_cfg は未指定だとAPI既定が1になり base の cfg_scale を継承しないので必ず明示送信する
+        "hr_distilled_cfg": gen.get("hr_shift", gen.get("shift", 3.5)),
+        "hr_cfg": gen.get("hr_cfg", gen["cfg_scale"]),
         "sampler_name": gen["sampler_name"], "scheduler": gen["scheduler"],
         "seed": job["seed"], "batch_size": 1, "n_iter": 1,
         "enable_hr": enable_hr, "hr_scale": gen["hr_scale"], "hr_upscaler": gen["hr_upscaler"],
+        "hr_second_pass_steps": gen.get("hr_second_pass_steps", 0),
         # Forge Neo: 未指定だと500、空配列だとVAE等のモジュールが外れる
         "hr_additional_modules": ["Use same choices"],
         "denoising_strength": gen["denoising_strength"],
@@ -329,15 +344,21 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False):
     api = settings["apiUrl"].rstrip("/") + "/sdapi/v1/txt2img"
 
     def make_out_file(folder: str, seed: int) -> Path:
-        """YYYYMMDD_<seed>.png、同名が存在する場合は YYYYMMDD_<seed>_N.png"""
+        """YYYYMMDD_HHMMSS_<seed>_<hash>.png、同名が存在する場合は末尾に _N"""
         date_str = time.strftime("%Y%m%d")
-        base = f"{date_str}_{seed}"
+        base = make_file_stem(date_str, time.strftime("%H%M%S"), seed)
         p = work_dir / folder / f"{base}.png"
         n = 2
         while p.exists():
             p = work_dir / folder / f"{base}_{n}.png"
             n += 1
         return p
+
+    def find_existing(folder: str, seed: int) -> bool:
+        """resume用: 時刻部分は問わず、同じ日付+seed(=同じhash)の生成済みファイルがあるか"""
+        date_str = time.strftime("%Y%m%d")
+        h = seed_hash(date_str, seed)
+        return any((work_dir / folder).glob(f"{date_str}_*_{seed}_{h}.png"))
 
     t0 = time.time()
     generated = 0
@@ -348,10 +369,9 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False):
             folder = j["folder"]
             JOB["current"] = folder
 
-            # resume: seed が既知の場合のみ事前スキップ可能
+            # resume: seed が既知の場合のみ事前スキップ可能 (時刻はファイル名に含むためhashで照合)
             if resume and j["seed"] >= 0:
-                candidate = make_out_file(folder, j["seed"])
-                if candidate.exists():
+                if find_existing(folder, j["seed"]):
                     JOB["done"] += 1
                     continue
 
@@ -548,7 +568,8 @@ def api_generate_free(body: dict = Body(...)):
         jobs = []
         for i in range(count):
             seed = seed_val + i if seed_val >= 0 else -1
-            plan_file = f"{date_str}_{seed}.png" if seed >= 0 else f"{date_str}_random.png"
+            plan_file = (f"{make_file_stem(date_str, time.strftime('%H%M%S'), seed)}.png"
+                         if seed >= 0 else f"{date_str}_random.png")
             jobs.append({
                 "step": 1, "nn": "01", "situId": "free", "seq": i + 1,
                 "width": size["width"], "height": size["height"],

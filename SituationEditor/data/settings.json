@@ -24,16 +24,23 @@
     "square": {
       "width": 1280,
       "height": 1280
+    },
+    "壁紙": {
+      "width": 1920,
+      "height": 1080
     }
   },
   "generation": {
     "sampler_name": "Euler a",
     "scheduler": "Beta",
     "steps": 30,
-    "cfg_scale": 3,
+    "cfg_scale": 1.5,
     "enable_hr": false,
-    "hr_scale": 1.2,
+    "hr_scale": 1.4,
     "hr_upscaler": "4x_fatal_Anime_500000_G",
+    "hr_second_pass_steps": 5,
+    "hr_cfg": 1.5,
+    "hr_shift": 2,
     "denoising_strength": 0.45,
     "clip_skip": 2,
     "spectrum": {
@@ -47,7 +54,7 @@
       "enable_calibration": true,
       "calibration_strength": 0.5
     },
-    "shift": 2.0
+    "shift": 2
   },
   "outfitTemplates": {
     "normal": "",

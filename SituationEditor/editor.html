@@ -26,6 +26,7 @@
   .split { display: flex; gap: 16px; height: calc(100vh - 110px); }
   .list-pane { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
   .list-pane input[type=text] { width: 100%; }
+  .list-pane select { width: 100%; }
   .item-list { flex: 1; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg2); }
   .item-list div { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid var(--bg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .item-list div:hover { background: var(--bg3); }
@@ -152,6 +153,7 @@
   <div class="split">
     <div class="list-pane">
       <input type="text" id="sFilter" placeholder="検索（名前 / id / タグ）">
+      <select id="sTagFilter"><option value="">すべてのタグ</option></select>
       <div class="toolbar">
         <button class="ghost" id="sNew">新規</button>
         <button class="ghost" id="sDup">複製</button>
@@ -419,9 +421,17 @@ const phaseOf = s => PHASES.includes(s.phase) ? s.phase : 'その他';
 // ============================================================
 function renderSituList() {
   const q = $('sFilter').value.toLowerCase();
+  const tagSel = $('sTagFilter');
+  const prevTag = tagSel.value;
+  const allTags = [...new Set(situations.flatMap(s => s.tags || []))].sort();
+  tagSel.innerHTML = '<option value="">すべてのタグ</option>' + allTags.map(t => `<option value="${t}">${t}</option>`).join('');
+  tagSel.value = allTags.includes(prevTag) ? prevTag : '';
+  const tag = tagSel.value;
+
   const list = $('sList'); list.innerHTML = '';
   PHASES.forEach(ph => {
     const items = situations.filter(s => phaseOf(s) === ph)
+      .filter(s => !tag || (s.tags || []).includes(tag))
       .filter(s => !q || `${s.name} ${s.id} ${(s.tags || []).join(' ')}`.toLowerCase().includes(q));
     if (!items.length) return;
     const h = document.createElement('div');
@@ -447,6 +457,7 @@ function renderSituList() {
   $('sPhase').innerHTML = PHASES.map(p => `<option>${p}</option>`).join('');
 }
 $('sFilter').oninput = renderSituList;
+$('sTagFilter').onchange = renderSituList;
 
 function renderSituDetail() {
   const s = curSitu; if (!s) return;
@@ -696,7 +707,7 @@ $('recipeSave').onclick = async () => {
 function syncSeedUi() {
   $('rSeed').disabled = $('rSeedMode').value === 'random';
   const hr = settings.generation;
-  $('rHiresHint').textContent = $('rHires').checked ? `x${hr.hr_scale} ${hr.hr_upscaler}` : '使用する';
+  $('rHiresHint').textContent = $('rHires').checked ? `x${hr.hr_scale} ${hr.hr_upscaler} / step ${hr.hr_second_pass_steps ?? 0} / CFG ${hr.hr_cfg ?? hr.cfg_scale} / Shift ${hr.hr_shift ?? hr.shift}` : '使用する';
 }
 function saveRecipeForm() {
   const r = recipes[curRecipeName]; if (!r) return;
@@ -922,7 +933,7 @@ const HELP = {
       <li><b>▶ 本生成</b>: 保存して全 step 生成</li>
       <li><b>⏩ 再開</b>: 既存ファイルをスキップして続行 / <b>⏹ 停止</b></li>
     </ul>
-    <p class="hint">出力ファイル名は <code>YYYYMMDD_シード値.png</code> に統一されています。</p>`,
+    <p class="hint">出力ファイル名は <code>YYYYMMDD_HHMMSS_シード値_ハッシュ8桁.png</code> に統一されています。</p>`,
 
   free: `<h2>フリータブ</h2>
     <p>レシピを使わず、プロンプトを直接打って生成する WebUI 的なモードです。構図やタグの試行錯誤に使います。</p>
@@ -933,7 +944,7 @@ const HELP = {
       <li><b>📝 シチュエーション化</b>: 今のプロンプトをシチュエーションに登録（キャラ・品質・服装・表情タグは自動で除外候補に）</li>
       <li><b>スタイル（よく使う）</b>: 名前付きの ポジ+ネガ を保存し、適用位置（末尾/先頭/カーソル）を選んで現在のプロンプトに追記。WebUI の style と同じ。<code>data/styles.json</code> に保存</li>
     </ul>
-    <p>出力先は <code>output/_free/YYYYMMDD/</code>、ファイル名は <code>YYYYMMDD_シード値.png</code>。</p>
+    <p>出力先は <code>output/_free/YYYYMMDD/</code>、ファイル名は <code>YYYYMMDD_HHMMSS_シード値_ハッシュ8桁.png</code>。</p>
     <h3>シチュエーション化の差分採用</h3>
     <p>2回目以降は<b>前回プロンプトとの差分（今回追加・変更したタグ）だけを自動採用</b>します。ベースから数タグ足して育てる作業向け。モーダル上部の「全採用 / 全除外 / 差分のみ」で切替できます。</p>`,
 

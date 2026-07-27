@@ -686,6 +686,164 @@
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
       "defaultFace": "none"
+    },
+    {
+      "id": "illya_cave_intro",
+      "name": "洞窟捕縛（触手巣窟）",
+      "phase": "導入",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "in cave, in tentacles nest, restrained, torn clothes",
+      "variations": [
+        "lying, on ground, from below, tearing up, surprised, trembling, covering breasts, covering crotch, clenched teeth",
+        "sitting, knees together feet apart, legs wrap tentacles, tearing up, streaming tears, open mouth, frown",
+        "close-up crotch, covering crotch, pussy juice, embarrassed, nose blush, drooling, looking away, frown",
+        "on ground, sitting, legs wrap tentacles, arms up, tearing up, streaming tears, clenched teeth"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。洞窟/ダンジョンでの捕縛導入シーン",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "illya_panty_tease",
+      "name": "パンツ越し・後ろから焦らし",
+      "phase": "序盤",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "restrained, white panties, crotch rub",
+      "variations": [
+        "full nelson, spread arms, front, close-up crotch, from below, pussy juice, embarrassed, open mouth, trembling",
+        "leaning forward, spread arms, from behind, ass, close-up crotch, from below, pussy juice",
+        "from behind, ass, doggy style, arms up, front, close-up crotch, from below, pussy juice, one eye closed",
+        "legs up, spread legs, arms up, front, close-up crotch, from below, pussy juice, clenched teeth, one eye closed"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。挿入前のパンツ越し刺激・焦らし",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "illya_deepthroat",
+      "name": "喉奥イラマ・顔射",
+      "phase": "中盤",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "restrained, tentacles, irrumatio, deepthroat",
+      "variations": [
+        "upper body, close-up face, face only, holding tentacles, heart-shaped pupils, pink eyes, half-closed eyes, heavy breathing, drooling, ecstasy, facial, bukkake, handjob, looking at viewer",
+        "close-up face, cowboy shot, one eye closed, tearing up, ecstasy, embarrassed, trembling, spread arms, restrained, cum in mouth, facial, bukkake, half-closed eyes",
+        "doggy style, arms wrap tentacles, front, close-up face, cum in mouth, large insertion, legs wrap tentacles, tentacles in vaginal, tentacles sex, bukkake, facial, from below, spread legs, sweat, tearing up, pussy juice",
+        "upper body, arms up, tentacles restrained, tearing up, surprised, trembling, cum in mouth, streaming tears, frown, close-up face, cowboy shot, looking at viewer"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。喉奥イラマ〜顔射",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "illya_doggy_insertion",
+      "name": "バック挿入・拘束",
+      "phase": "中盤",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "restrained, from behind, ass, doggystyle, tentacles sex, large insertion, close-up pussy",
+      "variations": [
+        "clenched teeth, female orgasm, ecstasy, pussy juice, heavy breathing, trembling, bukkake, cum on body, from below, sweat",
+        "open mouth, sweat, female orgasm, arched back, ecstasy, pussy juice, heavy breathing, trembling, bukkake, cum on body, bent over, close-up breasts, pussy",
+        "straddling, pussy, from below, ecstasy, arched back, pussy juice, heavy breathing, trembling, bukkake, cum on body",
+        "top-down bottom-up from behind, pussy, ecstasy, arched back, half-closed eyes, pussy juice, heavy breathing, trembling, bukkake, cum on body, x-ray"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。バック拘束挿入",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "illya_breast_milking",
+      "name": "乳しゃぶり・搾乳触手",
+      "phase": "中盤",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "in tentacles nest, torn clothes, nipples, tentacles breast sucking, tentacles sex, restrained",
+      "variations": [
+        "half-closed eyes, heavy breathing, open mouth, trembling, from below, close-up pussy, large insertion, sweat, tearing up, pussy juice",
+        "heart-shaped pupils, pink eyes, ecstasy, drooling, female orgasm, female ejaculation, heavy breathing, trembling, squatting, tweaking own nipple, from below, pussy, close-up pussy, large insertion, sweat, pussy juice, cum on hair, cum in mouth, cum on body, cum on tongue, cum on breasts, cum overflow, bukkake",
+        "reverse suspended congress, suspend in air, arms up, low angle, restrained legs, from below, close-up pussy, large insertion, tearing up, pussy juice",
+        "tentacles under clothes, bent over, arms up, upper body, half-closed eyes, ecstasy, open mouth, drooling, heavy breathing, trembling"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。乳責め・搾乳触手",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "illya_climax_bukkake",
+      "name": "メス堕ち絶頂・ぶっかけ",
+      "phase": "終盤",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "torn clothes, nipples, heart-shaped pupils, pink eyes, ecstasy, female orgasm, trembling, heavy breathing, bukkake, cum on body",
+      "variations": [
+        "streaming tears, open mouth, drooling, orgasm, female ejaculation, m legs, large insertion",
+        "streaming tears, open mouth, drooling, orgasm, female ejaculation, legs up, arched back, large insertion, cum in pussy",
+        "half-closed eyes, sweat, cum on hair, cum on tongue, cum in mouth, cum on breasts, cum overflow, facial, tentacles sex, from below, close-up pussy, large insertion, pussy juice",
+        "spread pussy, looking at viewer, half-closed eyes, from below, pussy juice, m legs, light smile, cervix, cum in pussy, tentacles sex",
+        "clenched teeth, arched back, half-closed eyes, pussy juice, restrained, top-down bottom-up from behind, pussy, close-up pussy, tentacles sex, large insertion, sweat"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。メス堕ち絶頂〜ぶっかけ仕上げ",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "illya_after",
+      "name": "事後・放心（イリヤ）",
+      "phase": "アフター",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "torn clothes, nipples, lying, after rape, empty eyes, trembling, drooling",
+      "variations": [
+        "female ejaculation, heavy breathing, pussy, cum drip, cum explosion, from below, bukkake",
+        "shouting, spread pussy, cum explosion, cum in pussy, ecstasy, female orgasm, clitoris",
+        "full nelson, half-closed eyes, sweat, cum on body, facial, cum in mouth, bukkake"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。事後の放心シーン",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "illya_suspended_bondage",
+      "name": "宙吊り拘束・ミサイルポジション",
+      "phase": "中盤",
+      "tags": [
+        "illya_202506"
+      ],
+      "base": "reverse suspended congress, suspend in air, restrained, tentacles sex, low angle, from below",
+      "variations": [
+        "arms up, pussy, ecstasy, motion lines, motion blur, restrained legs, close-up pussy, large insertion, sweat, tearing up, pussy juice",
+        "spread legs, missionary, spread arms, tentacle deep fucking mouth, heart-shaped pupils, pink eyes, female ejaculation, female orgasm, ecstasy, heavy breathing, half-closed eyes, drooling, sweat, trembling, close-up pussy, large insertion, cum in mouth, facial, cum overflow, cum on tongue, cum on breasts, cum on body, cum on hair, tentacles milking tentacles, bukkake"
+      ],
+      "notes": "202506 イリヤちゃんPNGより抽出。宙吊り拘束での挿入",
+      "negativeExtra": "",
+      "defaultOutfit": "torn",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
     }
   ]
 }
