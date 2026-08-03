@@ -118,14 +118,14 @@
       "id": "shiroko",
       "name": "shiroko",
       "series": "blue_archive",
-      "base": "1girl, solo, shiroko \\(blue archive\\)",
+      "base": "1girl, solo, shiroko \\(blue archive\\) ,",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
         "underwear": "white bra, white panties, underwear only",
         "nude": "completely nude",
-        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves",
-        "seifuku_torn": "school uniform, pleated skirt, plaid skirt, (torn clothes:1.2), white collared shirt, short sleeves"
+        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves , blue necktie,",
+        "seifuku_torn": "school uniform, pleated skirt, plaid skirt, torn clothes, white bra , open clothes, white collared shirt, short sleeves"
       }
     },
     {

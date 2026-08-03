@@ -28,6 +28,10 @@
     "壁紙": {
       "width": 1920,
       "height": 1080
+    },
+    "Pixiv": {
+      "width": 2000,
+      "height": 1000
     }
   },
   "generation": {
@@ -66,5 +70,6 @@
   },
   "editorPort": 8861,
   "tagsDir": "C:\\sd-webui-forge-neo\\extensions\\a1111-sd-webui-tagcomplete\\tags",
-  "useBreak": false
+  "useBreak": false,
+  "confirmBeforeClose": true
 }

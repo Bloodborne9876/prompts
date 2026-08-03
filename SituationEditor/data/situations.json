@@ -5,14 +5,28 @@
       "name": "触手開脚イジリ",
       "phase": "導入",
       "tags": [],
-      "base": "tentacles restrained, sweat, white panties, lying , spread legs , { open mouth | cleanched teeth} , in tentacles nest , embarrassed",
+      "base": "open eyes, { arms up | spread arms } , tentacles restrained, sweat, white panties, spread legs , { open mouth | clenched teeth } , in tentacles nest , { 4::open eyes | one eye closed} ,",
       "variations": [
-        "spread legs , ,",
+        "spread legs ,",
         "tentacles crotch rub , motion lines , sound effects, pussy juice ,",
-        "tentacles spread pussy , panties aside,sound effects, ,",
         "panties aside, pussy , tentacles imminent penetration, pussy juice, ,",
-        "panties aside, tentacles sex, tentacles insertion, trembling , panties aside,sound effects, ecstasy, female orgasm",
-        "panties aside, tentacles sex, tentacles insertion, trembling , panties aside,sound effects, ecstasy, female orgasm , cum in pussy , female orgasm , ecstasy, clenched teeth, female ejaculation,"
+        "panties aside, tentacles sex, tentacles insertion, trembling , panties aside,sound effects, ecstasy, female orgasm, bra lift , nipples, ",
+        "panties aside, tentacles sex, tentacles insertion, trembling , panties aside,sound effects, ecstasy, female orgasm , cum in pussy , female orgasm , ecstasy, clenched teeth, female ejaculation, bra lift , nipples, "
+      ],
+      "notes": "",
+      "negativeExtra": "",
+      "defaultOutfit": "normal",
+      "defaultSize": "portrait_v",
+      "defaultFace": "none"
+    },
+    {
+      "id": "new_79031_copy",
+      "name": "触手拘束導入",
+      "phase": "導入",
+      "tags": [],
+      "base": "sweat, white panties, in tentacles nest , { surprised | frown | tearing up }",
+      "variations": [
+        "knees together feet apart,"
       ],
       "notes": "",
       "negativeExtra": "",

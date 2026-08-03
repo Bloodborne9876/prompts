@@ -180,11 +180,38 @@ def delete_recipe(name: str):
 JOB = {
     "running": False, "mode": "", "title": "", "done": 0, "total": 0,
     "current": "", "eta_sec": None, "error": "", "images": [], "stop": False, "toTest": False,
+    # フリータブのキュー: queue=待機中の表示用メタ、label=実行中の項目名
+    "queue": [], "label": "", "stopped": False,
 }
 JOB_LOCK = threading.Lock()
 
+# フリータブの実行待ちキュー (メモリのみ。サーバー再起動で消える)
+# 各要素: {"id", "label", "recipe", "settings", "jobs"}
+FREE_QUEUE = []
+FREE_SEQ = 0
+
 # 直近にAPIへ送った生リクエスト (デバッグ用)。全リクエストは output\<title>\api_log.jsonl にも残す
 LAST_REQUEST = {"time": None, "file": "", "payload": None, "infotext": ""}
+
+# sd-webui-forge-spectrum 拡張のスクリプト名キャッシュ (拡張作者が頻繁に改名するため決め打ちにしない)
+_SPECTRUM_SCRIPT_NAME = None
+
+
+def resolve_spectrum_script_name(api_url: str) -> str:
+    """scripts一覧から 'calibrated spectrum' を含む名前を探す (拡張の改名に追従するため)"""
+    global _SPECTRUM_SCRIPT_NAME
+    if _SPECTRUM_SCRIPT_NAME:
+        return _SPECTRUM_SCRIPT_NAME
+    r = requests.get(api_url.rstrip("/") + "/sdapi/v1/scripts", timeout=10)
+    r.raise_for_status()
+    names = r.json().get("txt2img", [])
+    hit = next((n for n in names if "calibrated spectrum" in n.lower()), None)
+    if not hit:
+        raise RuntimeError(
+            "Calibrated Spectrum スクリプトが見つかりません。sd-webui-forge-spectrum 拡張が有効か確認してください"
+        )
+    _SPECTRUM_SCRIPT_NAME = hit
+    return hit
 
 
 def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
@@ -316,7 +343,8 @@ def build_payload(job, recipe, settings):
         "override_settings": {"CLIP_stop_at_last_layers": gen["clip_skip"]},
         "override_settings_restore_afterwards": True,
         # Calibrated Spectrum: alwayson_scripts で明示しないとUI既定 (無効) になる
-        "alwayson_scripts": {"Calibrated Spectrum": {"args": [
+        # スクリプト名は sd-webui-forge-spectrum 拡張の改名に追従するため実行時に解決する
+        "alwayson_scripts": {resolve_spectrum_script_name(settings["apiUrl"]): {"args": [
             spec_enabled, spec["w"], spec["m"], spec["lam"], spec["window_size"],
             spec["flex_window"], spec["warmup_steps"], spec["stop_caching_step"],
             bool(spec["enable_calibration"]), spec["calibration_strength"],
@@ -334,7 +362,8 @@ def save_png(path: Path, b64: str, infotext: str):
     img.save(path, format="PNG", pnginfo=meta)
 
 
-def run_generation(recipe, settings, jobs, mode, resume, to_test=False):
+def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize=True):
+    """finalize=False: 終了時に JOB["running"] を落とさない (キューワーカーが管理する)"""
     title = recipe.get("title", "untitled")
     work_dir = OUTPUT_DIR / title
     if to_test:
@@ -389,9 +418,13 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False):
                     resp = r.json()
                     break
                 except Exception as e:
-                    if attempt == 2:
+                    if attempt == 2 or JOB["stop"]:
                         raise
                     time.sleep(10 * (attempt + 1))
+
+            # 中断された場合は途中結果 (黒画像やノイズ) が返るので保存せず終了
+            if JOB["stop"]:
+                break
 
             info = json.loads(resp.get("info") or "{}")
             actual_seed = info.get("seed") if info.get("seed") is not None else j["seed"]
@@ -417,11 +450,13 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False):
                 avg = (time.time() - t0) / generated
                 JOB["eta_sec"] = int(avg * (JOB["total"] - JOB["done"]))
     except Exception as e:
-        JOB["error"] = str(e)
+        if not JOB["stop"]:
+            JOB["error"] = str(e)
     finally:
-        JOB["running"] = False
         JOB["current"] = ""
         JOB["eta_sec"] = None
+        if finalize:
+            JOB["running"] = False
 
 
 @app.post("/api/generate")
@@ -446,7 +481,8 @@ def api_generate(body: dict = Body(...)):
         # 出力先: 既定は test/step は _test、それ以外は本番。body.toTest があれば明示優先
         to_test = bool(body["toTest"]) if "toTest" in body else (mode in ("test", "step"))
         JOB.update(running=True, mode=mode, title=recipe.get("title", ""), done=0,
-                   total=len(jobs), current="", eta_sec=None, error="", images=[], stop=False, toTest=to_test)
+                   total=len(jobs), current="", eta_sec=None, error="", images=[],
+                   stop=False, stopped=False, toTest=to_test, queue=[], label="")
         threading.Thread(
             target=run_generation,
             args=(recipe, settings, jobs, mode, bool(body.get("resume")), to_test),
@@ -463,7 +499,18 @@ def api_progress():
 @app.post("/api/stop")
 def api_stop():
     JOB["stop"] = True
-    return {"ok": True}
+    JOB["stopped"] = True
+    # 全停止: 待機中のキューも破棄する (個別取り消しは DELETE /api/queue/{id})
+    with JOB_LOCK:
+        FREE_QUEUE.clear()
+        JOB["queue"] = []
+    # フラグだけでは実行中の1枚が終わるまで止まらないので WebUI 側の生成も中断させる
+    try:
+        url = load_settings()["apiUrl"].rstrip("/") + "/sdapi/v1/interrupt"
+        requests.post(url, timeout=10)
+    except Exception as e:
+        return {"ok": True, "interrupt": False, "error": str(e)}
+    return {"ok": True, "interrupt": True}
 
 
 @app.get("/api/last_request")
@@ -548,8 +595,12 @@ def api_plan(body: dict = Body(...)):
 @app.post("/api/generate-free")
 def api_generate_free(body: dict = Body(...)):
     with JOB_LOCK:
-        if JOB["running"]:
-            raise HTTPException(409, "生成ジョブが実行中です")
+        # フリー同士はキューに積む。レシピ生成中のときだけ従来どおり拒否する
+        if JOB["running"] and JOB["mode"] != "free":
+            raise HTTPException(409, "レシピの生成ジョブが実行中です")
+        # 停止要求後〜ワーカー終了までの間に積むと破棄されてしまうので待ってもらう
+        if JOB["running"] and JOB["stop"]:
+            raise HTTPException(409, "停止処理中です。少し待ってからもう一度追加してください")
         prompt = (body.get("prompt") or "").strip()
         if not prompt:
             raise HTTPException(400, "prompt が必要です")
@@ -566,12 +617,14 @@ def api_generate_free(body: dict = Body(...)):
             steps_override = max(1, min(int(body["steps"]), 150))
         date_str = time.strftime("%Y%m%d")
         jobs = []
+        # situId は結果カードのラベルにしか使わないので、キューのどの項目由来か分かるようにする
+        card_id = prompt.replace("\n", " ")[:24] or "free"
         for i in range(count):
             seed = seed_val + i if seed_val >= 0 else -1
             plan_file = (f"{make_file_stem(date_str, time.strftime('%H%M%S'), seed)}.png"
                          if seed >= 0 else f"{date_str}_random.png")
             jobs.append({
-                "step": 1, "nn": "01", "situId": "free", "seq": i + 1,
+                "step": 1, "nn": "01", "situId": card_id, "seq": i + 1,
                 "width": size["width"], "height": size["height"],
                 "prompt": prompt, "negative": negative,
                 "seed": seed, "steps": steps_override,
@@ -583,14 +636,58 @@ def api_generate_free(body: dict = Body(...)):
             "spectrum": bool(body.get("spectrum", True)),
             "hiresFix": bool(body.get("hiresFix", False)),
         }
-        JOB.update(running=True, mode="free", title="_free", done=0,
-                   total=len(jobs), current="", eta_sec=None, error="", images=[], stop=False, toTest=False)
-        threading.Thread(
-            target=run_generation,
-            args=(recipe, settings, jobs, "free", False),
-            daemon=True,
-        ).start()
-        return {"ok": True, "total": len(jobs)}
+
+        global FREE_SEQ
+        FREE_SEQ += 1
+        head = prompt.replace("\n", " ")[:40]
+        seed_txt = str(seed_val) if seed_val >= 0 else "random"
+        label = f"{head} [{size_key} x{count} seed={seed_txt}]"
+        entry = {"id": FREE_SEQ, "label": label, "recipe": recipe,
+                 "settings": settings, "jobs": jobs}
+
+        if not JOB["running"]:
+            # アイドルからの開始。ここで進捗をリセットしワーカーを起動する
+            JOB.update(running=True, mode="free", title="_free", done=0, total=0,
+                       current="", label="", eta_sec=None, error="", images=[],
+                       stop=False, stopped=False, toTest=False, queue=[])
+            FREE_QUEUE.append(entry)
+            JOB["queue"].append({"id": entry["id"], "label": label, "count": len(jobs)})
+            JOB["total"] += len(jobs)
+            threading.Thread(target=free_queue_worker, daemon=True).start()
+        else:
+            FREE_QUEUE.append(entry)
+            JOB["queue"].append({"id": entry["id"], "label": label, "count": len(jobs)})
+            JOB["total"] += len(jobs)
+        return {"ok": True, "id": entry["id"], "queued": len(JOB["queue"]),
+                "total": JOB["total"]}
+
+
+def free_queue_worker():
+    """FREE_QUEUE を先頭から順に消化する。JOB["running"] の管理はこちらが持つ"""
+    while True:
+        with JOB_LOCK:
+            if JOB["stop"] or not FREE_QUEUE:
+                FREE_QUEUE.clear()
+                JOB.update(running=False, current="", label="", eta_sec=None, queue=[])
+                return
+            entry = FREE_QUEUE.pop(0)
+            JOB["queue"] = [q for q in JOB["queue"] if q["id"] != entry["id"]]
+            JOB["label"] = entry["label"]
+        run_generation(entry["recipe"], entry["settings"], entry["jobs"],
+                       "free", False, finalize=False)
+
+
+@app.delete("/api/queue/{item_id}")
+def api_queue_delete(item_id: int):
+    """待機中のキュー項目を1件取り消す (実行中の項目は対象外)"""
+    with JOB_LOCK:
+        hit = next((e for e in FREE_QUEUE if e["id"] == item_id), None)
+        if not hit:
+            return {"ok": False}
+        FREE_QUEUE.remove(hit)
+        JOB["queue"] = [q for q in JOB["queue"] if q["id"] != item_id]
+        JOB["total"] = max(JOB["done"], JOB["total"] - len(hit["jobs"]))
+        return {"ok": True, "queued": len(JOB["queue"]), "total": JOB["total"]}
 
 
 # ---------------------------------------------------------------- 静的配信
