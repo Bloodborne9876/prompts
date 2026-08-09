@@ -98,6 +98,8 @@
     <button class="primary" id="genFull" title="レシピを保存して全step生成">▶ 本生成</button>
     <button class="ghost" id="genResume" title="既存ファイルをスキップして再開">⏩ 再開</button>
     <button class="danger" id="genStop">⏹ 停止</button>
+    <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+    <button class="ghost" id="recipeCharReload" title="characters.json をディスクから再読込（キャラタブでの編集や外部エディタでの変更をこのレシピに反映）">🔄 キャラ情報再読込</button>
     <button class="ghost help-btn" data-help="recipes" title="使い方">❓</button>
     <span class="hint" id="recipeHint"></span>
   </div>
@@ -222,6 +224,7 @@
         <button class="ghost" id="cNew">新規</button>
         <button class="ghost" id="cDup">複製</button>
         <button class="primary" id="cSave">保存</button>
+        <button class="ghost" id="cReload" title="characters.json をディスクから再読込（外部エディタでの変更を反映。保存していない変更は失われます）">🔄 再読込</button>
       </div>
       <div class="item-list" id="cList"></div>
     </div>
@@ -327,7 +330,7 @@
 
 <!-- ============ 設定 ============ -->
 <main id="tab-settings">
-  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示）。</p>
+  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除）。</p>
   <div class="toolbar"><button class="primary" id="setSave">保存</button><span class="hint" id="setHint"></span></div>
   <textarea id="setJson" rows="30" spellcheck="false" style="font-size:12px"></textarea>
 </main>
@@ -602,10 +605,40 @@ function renderCharDetail() {
   const box = $('cOutfits'); box.innerHTML = '';
   Object.entries(c.outfits || {}).forEach(([k, v]) => {
     const row = document.createElement('div'); row.className = 'row'; row.style.marginBottom = '6px';
-    row.innerHTML = `<div style="flex:0 0 130px"><input type="text" value="${k}" data-okey></div>
-                     <div style="flex:1"><input type="text" value="${v.replace(/"/g,'&quot;')}" data-oval class="tagcomp"></div>
-                     <div style="flex:0 0 40px"><button class="danger" data-odel>×</button></div>`;
+    row.innerHTML = `<div style="flex:0 0 130px;min-width:130px"><input type="text" value="${k}" data-okey></div>
+                     <div style="flex:1;min-width:140px"><input type="text" value="${v.replace(/"/g,'&quot;')}" data-oval class="tagcomp"></div>
+                     <div style="flex:0 0 36px;min-width:36px"><button class="ghost" data-orecipe title="レシピタブへ設定：現在開いているレシピの「キャラ」をこのキャラに、選択中step（未選択なら末尾step）の「服装」をこのパターンに設定">📥</button></div>
+                     <div style="flex:0 0 36px;min-width:36px"><button class="ghost" data-ofree title="フリータブへ反映：品質ヘッダ＋base＋この服装のタグでプロンプトを上書きし、フリータブへ切り替え">➕</button></div>
+                     <div style="flex:0 0 40px;min-width:40px"><button class="danger" data-odel>×</button></div>`;
     row.querySelector('[data-odel]').onclick = () => { saveCharForm(); delete c.outfits[row.querySelector('[data-okey]').value]; renderCharDetail(); };
+    row.querySelector('[data-orecipe]').onclick = () => {
+      const key = row.querySelector('[data-okey]').value.trim();
+      if (!key) return;
+      if (!curRecipeName || !recipes[curRecipeName]) { alert('レシピが選択されていません。先にレシピタブでレシピを開いてください。'); return; }
+      const r = recipes[curRecipeName];
+      r.character = c.id;
+      let msg = `「${c.name || c.id}」をレシピ「${curRecipeName}」のキャラに設定`;
+      if (r.steps.length) {
+        const idx = (selStepIdx >= 0 && selStepIdx < r.steps.length) ? selStepIdx : r.steps.length - 1;
+        r.steps[idx].outfit = key;
+        selStepIdx = idx;
+        msg += `、#${String(idx + 1).padStart(2, '0')} の服装を「${key}」に設定`;
+      } else {
+        msg += '（step が無いため服装は未設定）';
+      }
+      document.querySelector('.tabs button[data-tab="recipes"]').click();
+      $('rChar').value = r.character;
+      status(msg + 'しました（保存ボタンで確定）');
+    };
+    row.querySelector('[data-ofree]').onclick = () => {
+      const key = row.querySelector('[data-okey]').value.trim();
+      const val = row.querySelector('[data-oval]').value;
+      if (!key) return;
+      const sep = settings.useBreak ? '\nBREAK\n' : '\n';
+      $('frPrompt').value = [settings.qualityHeader, joinTags(c.base, val)].filter(b => b && b.trim()).join(sep);
+      document.querySelector('.tabs button[data-tab="free"]').click();
+      status(`「${c.name || c.id}」/ ${key} をフリータブのプロンプトに反映しました`);
+    };
     box.appendChild(row);
   });
 }
@@ -642,6 +675,16 @@ $('cSave').onclick = async () => {
   saveCharForm();
   await api.put('/api/data/characters', { characters });
   status('characters.json を保存しました'); renderCharList();
+};
+$('cReload').onclick = async () => {
+  if (!confirm('characters.json をディスクから再読込します。保存していない変更は失われますがよろしいですか？')) return;
+  try {
+    const curId = curChar?.id;
+    characters = (await api.get('/api/data/characters')).characters;
+    curChar = characters.find(c => c.id === curId) || null;
+    renderCharList(); renderCharDetail();
+    status(`characters.json を再読込しました（${characters.length}件）`);
+  } catch (e) { status('再読込エラー: ' + e.message); }
 };
 $('cOutfitAdd').onclick = () => {
   if (!curChar) return; saveCharForm();
@@ -723,6 +766,16 @@ $('recipeSave').onclick = async () => {
   const r = recipes[curRecipeName];
   if (!characters.some(c => c.id === r.character)) { if (!confirm(`キャラ id「${r.character}」が characters.json にありません。このまま保存しますか？`)) return; }
   if (await persistRecipe()) status(`recipes/${curRecipeName}.json を保存しました`);
+};
+// キャラタブでの編集や外部エディタでの characters.json 変更をレシピタブに反映（画面全体のF5不要）
+$('recipeCharReload').onclick = async () => {
+  try {
+    characters = (await api.get('/api/data/characters')).characters;
+    if (curChar) curChar = characters.find(c => c.id === curChar.id) || null;
+    renderCharList();     // charList datalist / キャラタブの一覧も最新化
+    refreshRecipeTab();   // 服装選択肢・プロンプトプレビューを再描画
+    status(`characters.json を再読込しました（${characters.length}件）`);
+  } catch (e) { status('再読込エラー: ' + e.message); }
 };
 
 function syncSeedUi() {
@@ -1106,6 +1159,24 @@ function downloadStripped(url, filename) {
   im.src = url;
 }
 
+// output/ 配下の画像ファイルを実際に削除する（settings.confirmBeforeDelete が true の場合のみ確認ダイアログを表示）
+// paths: output/ からの相対パスの配列。戻り値: {deleted, errors} または キャンセル/失敗時は null
+async function deleteOutputFiles(paths) {
+  if (!paths.length) return null;
+  const msg = paths.length === 1
+    ? `このファイルを削除しますか？\n${paths[0]}\n（元に戻せません）`
+    : `選択中の ${paths.length} 枚を削除しますか？\n（元に戻せません）`;
+  if (settings?.confirmBeforeDelete && !confirm(msg)) return null;
+  try {
+    const res = await api.post('/api/delete-images', { paths });
+    if (res.errors?.length) alert(`${res.errors.length} 件の削除に失敗しました:\n` + res.errors.map(e => e.path).join('\n'));
+    return res;
+  } catch (e) {
+    alert('削除エラー: ' + e.message);
+    return null;
+  }
+}
+
 // mode: 'recipe' | 'free'  — シード反映先を切り替える
 function addResultCard(img, anchor, mode) {
   const bustUrl = img.url + '?t=' + Date.now();
@@ -1161,10 +1232,19 @@ function addResultCard(img, anchor, mode) {
   open.textContent = '開く'; open.href = bustUrl; open.target = '_blank';
   open.style.cssText = 'color:var(--accent);text-decoration:none;border:1px solid var(--accent);border-radius:4px;padding:1px 8px';
   const del = document.createElement('button');
-  del.textContent = '×'; del.className = 'danger'; del.style.padding = '0 7px';
+  del.textContent = '×'; del.className = 'ghost'; del.style.padding = '0 7px';
+  del.title = '一覧から非表示（ファイルは削除されません）';
   del.onclick = () => card.remove();
+  const trash = document.createElement('button');
+  trash.textContent = '🗑'; trash.className = 'danger'; trash.style.padding = '0 7px';
+  trash.title = 'ファイル自体を削除（元に戻せません）';
+  trash.onclick = async () => {
+    const relPath = img.url.replace(/^\/output\//, '');
+    const res = await deleteOutputFiles([relPath]);
+    if (res && !res.errors?.length) card.remove();
+  };
   const label = mode === 'free' ? `seed ${img.seed}` : `${img.label} / seed ${img.seed}`;
-  cap.append(Object.assign(document.createElement('span'), { textContent: label }), open, del);
+  cap.append(Object.assign(document.createElement('span'), { textContent: label }), open, trash, del);
   card.append(im, cap);
   if (anchor.el) anchor.el.after(card); else $(mode === 'free' ? 'frResults' : 'testResults').prepend(card);
   anchor.el = card;
@@ -1930,11 +2010,24 @@ function renderGallery() {
     dlBtn.style.cssText = btnBase + ';top:10px;right:106px';
     dlBtn.onclick = () => downloadStripped(bustUrl, relPath.split('/').pop());
 
+    // 🗑 このファイルを削除（キャプション行の右端）
+    const trashBtn = document.createElement('button');
+    trashBtn.title = 'このファイルを削除（元に戻せません）'; trashBtn.textContent = '🗑';
+    trashBtn.className = 'danger';
+    trashBtn.style.cssText = 'padding:0 6px;font-size:12px;flex-shrink:0';
+    trashBtn.onclick = async () => {
+      const res = await deleteOutputFiles([relPath]);
+      if (res && !res.errors?.length) { card.remove(); loadGallery(); }
+    };
+
     const cap = document.createElement('div');
-    cap.className = 'hint';
-    cap.style.cssText = 'margin-top:4px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-    cap.textContent = relPath.split('/').pop();
-    cap.title = relPath;
+    cap.style.cssText = 'margin-top:4px;display:flex;align-items:center;gap:4px';
+    const capLabel = document.createElement('span');
+    capLabel.className = 'hint';
+    capLabel.style.cssText = 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0';
+    capLabel.textContent = relPath.split('/').pop();
+    capLabel.title = relPath;
+    cap.append(capLabel, trashBtn);
 
     card.append(im, cb, infoBtn, sendBtn, situBtn, dlBtn, cap);
     grid.appendChild(card);
@@ -1996,14 +2089,8 @@ $('galCheckNone').onclick = () => {
 $('galDeleteSel').onclick = async () => {
   const paths = [...galCheckedPaths()];
   if (!paths.length) { alert('削除する画像を選択してください'); return; }
-  if (!confirm(`選択中の ${paths.length} 枚を削除しますか？\n（元に戻せません）`)) return;
-  try {
-    const res = await api.post('/api/delete-images', { paths });
-    if (res.errors.length) alert(`${res.errors.length} 件の削除に失敗しました:\n` + res.errors.map(e => e.path).join('\n'));
-    await loadGallery();
-  } catch (e) {
-    alert('削除エラー: ' + e.message);
-  }
+  const res = await deleteOutputFiles(paths);
+  if (res) await loadGallery();
 };
 
 // ============================================================

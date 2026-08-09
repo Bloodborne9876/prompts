@@ -1,0 +1,63 @@
+{
+  "port": 8110,
+  "roots": [
+    {
+      "label": "SituationEditor output",
+      "path": "C:\\temp\\sell\\SituationEditor\\output"
+    }
+  ],
+  "output": {
+    "suffix": "_mosaic",
+    "mode": "sameDir",
+    "subDir": "_mosaic",
+    "keepPngInfo": false,
+    "overwrite": false
+  },
+  "effects": {
+    "default": "mosaic",
+    "feather": 0,
+    "mosaic": {
+      "mode": "auto",
+      "ratio": 100,
+      "minPx": 4,
+      "manualPx": 8
+    },
+    "blur": {
+      "enabled": true,
+      "radius": 6
+    },
+    "brush": {
+      "radius": 40
+    },
+    "white": {
+      "color": "#ffffff"
+    },
+    "black": {
+      "color": "#000000"
+    }
+  },
+  "thumb": {
+    "size": 180
+  },
+  "triage": {
+    "enabled": true,
+    "tags": [
+      "sex",
+      "vaginal",
+      "anal",
+      "penis",
+      "pussy",
+      "nipples",
+      "cum",
+      "fellatio",
+      "paizuri",
+      "spread pussy",
+      "penetration"
+    ]
+  },
+  "canvas": {
+    "zoomStep": 1.15,
+    "fitOnLoad": true
+  },
+  "confirmBeforeClose": true
+}

@@ -6,6 +6,18 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["server.py"],
       "port": 8861
+    },
+    {
+      "name": "mosaic",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["C:\\temp\\sell\\MosaicEditor\\server.py", "--no-browser"],
+      "port": 8110
+    },
+    {
+      "name": "mosaic-verify",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["C:\\temp\\sell\\MosaicEditor\\server.py", "--no-browser", "--port", "8111"],
+      "port": 8111
     }
   ]
 }

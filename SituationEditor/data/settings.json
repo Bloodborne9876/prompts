@@ -71,5 +71,6 @@
   "editorPort": 8861,
   "tagsDir": "C:\\sd-webui-forge-neo\\extensions\\a1111-sd-webui-tagcomplete\\tags",
   "useBreak": false,
-  "confirmBeforeClose": true
+  "confirmBeforeClose": true,
+  "confirmBeforeDelete": false
 }

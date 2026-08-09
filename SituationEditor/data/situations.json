@@ -1,6 +1,25 @@
 {
   "situations": [
     {
+      "id": "panchira_0001",
+      "name": "パンチラ",
+      "phase": "導入",
+      "tags": [],
+      "base": "{ white panties | light pink panties | light blue panties }  , {  head tilt | looking at viewer | waving } , { light smile | smile | happy } , white background, simple background,",
+      "variations": [
+        "font , from below,",
+        "from behind , from below, white panties , mtu virus,",
+        "from behind , from below, white panties , multiple views , mtu virus,",
+        "squatting,  knees together feet apart, front ,",
+        "sitting , hugging own legs,"
+      ],
+      "notes": "",
+      "negativeExtra": "1boys, penis ,",
+      "defaultOutfit": "normal",
+      "defaultFace": "none",
+      "defaultSize": "portrait_v"
+    },
+    {
       "id": "new_79031",
       "name": "触手開脚イジリ",
       "phase": "導入",

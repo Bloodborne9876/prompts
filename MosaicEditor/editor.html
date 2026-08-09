@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>モザイクエディター</title>
+<style>
+  :root {
+    --bg: #1a1b1e; --bg2: #232529; --bg3: #2c2e33; --fg: #d6d8dc; --fg-dim: #8a8d93;
+    --accent: #4f8cff; --accent2: #2a4a80; --ok: #4caf7d; --warn: #e0a23c; --danger: #d05858;
+    --border: #3a3d42;
+    /* ペイン幅・タイル寸法は JS が localStorage から書き戻す */
+    --browseW: 250px; --fxW: 230px;
+    --tileW: 84px; --tileH: 118px; --gTileW: 150px; --gTileH: 210px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: "Segoe UI", "Yu Gothic UI", sans-serif; font-size: 14px; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--bg2); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { background: var(--bg3); color: var(--fg-dim); border: 1px solid var(--border); border-radius: 6px 6px 0 0; padding: 6px 18px; cursor: pointer; font-size: 14px; }
+  .tabs button.active { background: var(--accent2); color: #fff; border-color: var(--accent); }
+  #status { margin-left: auto; color: var(--fg-dim); font-size: 12px; }
+  button.primary { background: var(--accent); color: #fff; border: none; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  button.ghost { background: var(--bg3); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button.ghost.on { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  main { display: none; }
+  main.active { display: block; }
+  input[type=text], input[type=number], select, textarea {
+    background: var(--bg2); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 13px; font-family: Consolas, monospace;
+  }
+  textarea { width: 100%; resize: vertical; line-height: 1.5; }
+  label { display: block; margin: 10px 0 4px; color: var(--fg-dim); font-size: 12px; }
+  .hint { color: var(--fg-dim); font-size: 12px; }
+
+  /* ---- 3ペイン ---- */
+  .split { display: flex; gap: 10px; padding: 10px 12px; height: calc(100vh - 47px); }
+  .pane { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; min-height: 0; }
+  #browsePane { width: var(--browseW); flex: 0 0 var(--browseW); gap: 6px; }
+  #browsePane.collapsed, #browsePane.collapsed + .resizer { display: none; }
+  #canvasPane { flex: 1; min-width: 0; gap: 8px; }
+  #fxPane { width: var(--fxW); flex: 0 0 var(--fxW); gap: 2px; overflow-y: auto; }
+  /* ペイン間の掴み代。掴んでいる間は body 側で col-resize を維持する */
+  .resizer { flex: 0 0 6px; border-radius: 3px; cursor: col-resize; background: transparent; }
+  .resizer:hover, .resizer.on { background: var(--accent2); }
+  body.resizing { cursor: col-resize; user-select: none; }
+
+  #crumb { font-size: 12px; color: var(--fg-dim); word-break: break-all; line-height: 1.6; }
+  #crumb a { color: var(--accent); cursor: pointer; text-decoration: none; }
+  #dirList { max-height: 26vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); flex-shrink: 0; }
+  #dirList div { padding: 4px 8px; cursor: pointer; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dirList div:hover { background: var(--bg3); }
+  /* 行の高さは grid-auto-rows で確定値にする。.thumb を aspect-ratio 、中の img を height:100%
+     にすると行の高さを測る段階で循環参照になり、未読込画像の実寸で行が潰れてタイルが重なる */
+  #thumbs { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tileW), 1fr)); grid-auto-rows: var(--tileH); gap: 6px; align-content: start; padding: 2px; }
+  .thumb { position: relative; background: var(--bg); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; cursor: pointer; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb.sel { border: 2px solid var(--accent); }
+  .thumb .done { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,.65); color: var(--ok); font-size: 11px; border-radius: 3px; padding: 0 3px; }
+  .thumb .warn { position: absolute; left: 2px; top: 2px; background: rgba(0,0,0,.65); color: #ffcc44; font-size: 11px; border-radius: 3px; padding: 0 3px; }
+  .thumb.hide { display: none; }
+  #triageBar { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-dim); flex-shrink: 0; }
+  #triageBar label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .sortBar { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .sortBar select, .sortBar input[type=text] { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }
+  .sortBar button { padding: 3px 8px; font-size: 12px; }
+  .sortBar input[type=range] { flex: 1; min-width: 0; }
+
+  /* ---- 一覧タブ ---- */
+  #galleryBody { padding: 10px 12px; height: calc(100vh - 47px); display: flex; flex-direction: column; gap: 8px; }
+  #gBar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
+  #gBar label { display: flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; white-space: nowrap; }
+  #gQuery { flex: 1; min-width: 220px; }
+  #gTags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 84px; overflow-y: auto; flex-shrink: 0; }
+  .tagchip { background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 1px 9px; font-size: 12px; cursor: pointer; color: var(--fg-dim); }
+  .tagchip:hover { border-color: var(--accent); color: var(--fg); }
+  .tagchip.on { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  .tagchip.ex { background: #4a2626; border-color: var(--danger); color: #ffbcbc; }
+  #gThumbs { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--gTileW), 1fr)); grid-auto-rows: var(--gTileH); gap: 8px; align-content: start; padding: 2px; }
+  #gThumbs .thumb { display: block; }
+  /* 画像は下のキャプション帯を除いた高さに収める (行高は grid-auto-rows の確定値のまま) */
+  #gThumbs .thumb img { bottom: 30px; height: auto; }
+  #gThumbs .cap { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; padding: 2px 5px; font-size: 11px; line-height: 1.2; color: var(--fg-dim); background: var(--bg2); overflow: hidden; word-break: break-all; }
+
+  .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
+  .toolbar .sep { width: 1px; height: 20px; background: var(--border); }
+  #cvWrap { flex: 1; min-height: 0; position: relative; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #101114; }
+  #cv { display: block; cursor: crosshair; }
+  #cvInfo { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); border-radius: 4px; padding: 2px 8px; font-size: 12px; color: var(--fg-dim); pointer-events: none; }
+
+  .fxrow { display: flex; align-items: center; gap: 6px; }
+  .fxrow input[type=number] { width: 64px; }
+  .fxrow input[type=range] { flex: 1; }
+  .eff-btns { display: flex; gap: 4px; }
+  .eff-btns button { flex: 1; padding: 5px 0; font-size: 12px; }
+  #regionList { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); max-height: 30vh; overflow-y: auto; }
+  #regionList div { display: flex; justify-content: space-between; gap: 6px; padding: 3px 7px; font-size: 12px; cursor: pointer; border-bottom: 1px solid var(--bg3); }
+  #regionList div:hover { background: var(--bg3); }
+  #regionList div.sel { background: var(--accent2); color: #fff; }
+
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; z-index: 100; padding: 24px; }
+  .overlay.show { display: flex; }
+  .overlay img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .modal { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 18px 22px; max-width: 720px; max-height: 86vh; overflow-y: auto; }
+  .modal h2 { font-size: 17px; margin: 0 0 12px; }
+  .modal table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .modal td { padding: 3px 8px; border-bottom: 1px solid var(--bg3); }
+  .modal td:first-child { color: var(--accent); font-family: Consolas, monospace; white-space: nowrap; width: 1%; }
+  #settingsBody { padding: 12px 16px; height: calc(100vh - 47px); display: flex; flex-direction: column; gap: 8px; }
+  #setJson { flex: 1; font-family: Consolas, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>モザイクエディター</h1>
+  <div class="tabs">
+    <button data-tab="edit" class="active">編集</button>
+    <button data-tab="gallery">一覧・検索</button>
+    <button data-tab="settings">設定</button>
+  </div>
+  <button class="ghost" id="btnHelp" title="ショートカット一覧 (?)">❓</button>
+  <span id="status">読込中...</span>
+</header>
+
+<!-- ==================== 編集 ==================== -->
+<main id="tab-edit" class="active">
+<div class="split">
+
+  <!-- ---- 左: フォルダ / サムネイル ---- -->
+  <div class="pane" id="browsePane">
+    <select id="rootSel"></select>
+    <div id="crumb"></div>
+    <div id="dirList"></div>
+    <div class="hint" id="fileCount"></div>
+    <div id="triageBar" style="display:none">
+      <label><input type="checkbox" id="triageOnly"> ⚠ 要修正候補のみ</label>
+      <span id="triageCount"></span>
+    </div>
+    <div class="sortBar">
+      <select id="sortKey" title="並び順">
+        <option value="name">名前</option>
+        <option value="mtime">更新日時</option>
+        <option value="size">サイズ</option>
+      </select>
+      <button class="ghost" id="sortDir" title="昇順 / 降順">▲</button>
+    </div>
+    <div class="sortBar" title="サムネイルの大きさ">
+      <span class="hint">🔍</span><input type="range" id="tileSize" min="60" max="220" step="4">
+    </div>
+    <div id="thumbs"></div>
+  </div>
+  <div class="resizer" id="rzBrowse" title="ドラッグで左ペインの幅を変更（ダブルクリックで既定に戻す）"></div>
+
+  <!-- ---- 中央: canvas ---- -->
+  <div class="pane" id="canvasPane">
+    <div class="toolbar">
+      <button class="ghost" id="toolRect" title="矩形ツール (R)">▭ 矩形</button>
+      <button class="ghost" id="toolEllipse" title="円ツール (E)">◯ 円</button>
+      <button class="ghost on" id="toolBrush" title="筆ペン (B)：なぞった所が対象になる。Ctrl+ホイールで筆の太さ">🖌 筆ペン</button>
+      <button class="ghost" id="toolPan" title="既存の範囲を選択して移動・リサイズ／何もない所はパン (V)">✋ 選択・移動</button>
+      <span class="sep"></span>
+      <button class="ghost" id="btnUndo" title="元に戻す (Ctrl+Z)">↶</button>
+      <button class="ghost" id="btnRedo" title="やり直し (Ctrl+Shift+Z)">↷</button>
+      <button class="ghost" id="btnPasteLast" title="直前に編集した画像の範囲を流用 (Ctrl+Shift+V)">📋 前回流用</button>
+      <button class="danger" id="btnClear" title="全範囲を削除">全消去</button>
+      <span class="sep"></span>
+      <button class="ghost" id="btnFrames" title="範囲の枠を常時表示 (H)。既定はカーソルが乗ったものだけ表示">👁 枠</button>
+      <button class="ghost" id="btnFit" title="フィット (F)">⤢</button>
+      <button class="ghost" id="btnZoom100" title="等倍 (0)">1:1</button>
+    </div>
+    <div id="cvWrap">
+      <canvas id="cv"></canvas>
+      <div id="cvInfo">画像を選択してください</div>
+    </div>
+    <div class="toolbar">
+      <button class="primary" id="btnSave" title="保存 (Ctrl+S)">💾 保存</button>
+      <button class="ghost" id="btnOpenFolder" title="保存先フォルダを開く" disabled>📁 フォルダを開く</button>
+      <button class="ghost" id="btnDownload" title="ブラウザのダウンロード機能で保存（メタデータは一切含まれません）">⬇ ダウンロード</button>
+      <button class="ghost" id="btnServerPreview" title="サーバー側 Pillow の実出力を表示 (Ctrl+Enter)">🔍 実出力確認</button>
+      <span class="hint" id="saveHint"></span>
+    </div>
+  </div>
+
+  <div class="resizer" id="rzFx" title="ドラッグで右ペインの幅を変更（ダブルクリックで既定に戻す）"></div>
+
+  <!-- ---- 右: 効果設定 ---- -->
+  <div class="pane" id="fxPane">
+    <label style="margin-top:0">効果種別（新規／選択中）</label>
+    <div class="eff-btns">
+      <button class="ghost on" id="effMosaic" title="モザイク (1)">モザイク</button>
+      <button class="ghost" id="effWhite" title="白ベタ (2)">白ベタ</button>
+      <button class="ghost" id="effBlack" title="黒ベタ (3)">黒ベタ</button>
+    </div>
+
+    <label>モザイク粒度</label>
+    <div class="fxrow">
+      <select id="mosMode" style="flex:1">
+        <option value="auto">自動（長辺 ÷ 比率）</option>
+        <option value="manual">手動（px 直接指定）</option>
+      </select>
+    </div>
+    <div class="fxrow" id="mosAutoRow" style="margin-top:5px">
+      <span class="hint">1/</span><input type="number" id="mosRatio" min="1" max="1000">
+      <span class="hint">最低</span><input type="number" id="mosMinPx" min="1" max="64">
+      <span class="hint">px</span>
+    </div>
+    <div class="fxrow" id="mosManualRow" style="margin-top:5px;display:none">
+      <input type="number" id="mosManualPx" min="1" max="256"><span class="hint">px</span>
+    </div>
+    <div class="hint" id="blockHint" style="margin-top:5px">—</div>
+
+    <label>ブラー（モザイクの下地）<span class="hint">Shift+[ / ]</span></label>
+    <div class="fxrow">
+      <input type="checkbox" id="blurOn" style="width:16px;height:16px">
+      <input type="range" id="blurRadius" min="0" max="30" step="1">
+      <span class="hint" id="blurVal" style="width:34px;text-align:right"></span>
+    </div>
+
+    <label>筆ペンの太さ <span class="hint">Ctrl+ホイール</span></label>
+    <div class="fxrow">
+      <input type="range" id="brushRadius" min="2" max="300" step="1">
+      <span class="hint" id="brushVal" style="width:44px;text-align:right"></span>
+    </div>
+    <div class="hint" id="brushHint"></div>
+
+    <label>ぼかし境界（feather）</label>
+    <div class="fxrow">
+      <input type="range" id="feather" min="0" max="20" step="1">
+      <span class="hint" id="featherVal" style="width:34px;text-align:right"></span>
+    </div>
+    <div class="hint">白ベタ・黒ベタは 0（硬い境界）推奨</div>
+
+    <label>範囲 <span id="regionCount"></span></label>
+    <div id="regionList"></div>
+  </div>
+
+</div>
+</main>
+
+<!-- ==================== 一覧・検索 ==================== -->
+<main id="tab-gallery">
+  <div id="galleryBody">
+    <div id="gBar">
+      <input type="text" id="gQuery" placeholder="タグ検索：カンマ区切りで AND、-tag で除外（例: pussy, spread legs, -cum）" spellcheck="false">
+      <button class="primary" id="gSearch">🔍 検索</button>
+      <button class="ghost" id="gClear" title="検索条件をクリア">✕</button>
+      <span class="sep"></span>
+      <label><input type="checkbox" id="gRecursive" checked> サブフォルダも含む</label>
+      <label><input type="checkbox" id="gTriageOnly"> ⚠ のみ</label>
+      <label><input type="checkbox" id="gUndoneOnly"> 未処理のみ</label>
+      <input type="text" id="gName" placeholder="ファイル名で絞り込み" spellcheck="false" style="width:150px">
+      <span class="sep"></span>
+      <select id="gSortKey" title="並び順">
+        <option value="name">名前</option>
+        <option value="mtime">更新日時</option>
+        <option value="size">サイズ</option>
+      </select>
+      <button class="ghost" id="gSortDir" title="昇順 / 降順">▲</button>
+      <input type="range" id="gTileSize" min="90" max="360" step="10" style="width:110px" title="タイルの大きさ">
+      <button class="ghost" id="gReindex" title="インデックスを作り直す（タグが更新されないときに）">♻ 再構築</button>
+      <span class="hint" id="gStatus"></span>
+    </div>
+    <div id="gTags"></div>
+    <div id="gThumbs"></div>
+  </div>
+</main>
+
+<!-- ==================== 設定 ==================== -->
+<main id="tab-settings">
+  <div id="settingsBody">
+    <div class="toolbar">
+      <button class="ghost" id="setReload" title="ディスクから読み直す (Ctrl+Alt+R)">🔄 再読込</button>
+      <button class="primary" id="setSave">保存</button>
+      <span class="hint" id="setHint"></span>
+    </div>
+    <textarea id="setJson" spellcheck="false"></textarea>
+  </div>
+</main>
+
+<div class="overlay" id="previewOverlay"><img id="previewImg" alt="実出力プレビュー"></div>
+<div class="overlay" id="helpOverlay"><div class="modal" id="helpModal"></div></div>
+
+<script>
+// ============================================================
+// 共通
+// ============================================================
+const $ = id => document.getElementById(id);
+const status = m => { $('status').textContent = m; };
+const api = {
+  get: async p => { const r = await fetch(p); if (!r.ok) throw new Error((await r.text()).slice(0, 300)); return r.json(); },
+  put: async (p, b) => { const r = await fetch(p, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); if (!r.ok) throw new Error((await r.text()).slice(0, 300)); },
+  post: async (p, b) => { const r = await fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b ?? {}) }); if (!r.ok) throw new Error((await r.text()).slice(0, 300)); return r.json(); },
+  blob: async (p, b) => { const r = await fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b ?? {}) }); if (!r.ok) throw new Error((await r.text()).slice(0, 300)); return r.blob(); },
+};
+
+let settings = null, fx = null;
+let curRoot = 0, curPath = '', files = [], curIdx = -1;
+// 並び順は編集タブ・一覧タブで共通 (localStorage の初期値は applyLayout より前に要る)
+let sortKey = localStorage.getItem('mosaic.sortKey') || 'name';
+let sortDir = +(localStorage.getItem('mosaic.sortDir') || 1) < 0 ? -1 : 1;
+let regions = [], sel = new Set(), clipboard = [], lastRegions = [];
+let tool = 'brush', curEffect = 'mosaic', dirty = false;
+let lastSavedPath = '';
+let undoStack = [], redoStack = [];
+// 枠は常時表示せず、カーソルが乗った範囲だけ出す (画面が枠だらけにならないように)
+let hover = -1, showAllFrames = false;
+const mouse = { x: 0, y: 0, in: false };
+// openIndex 実行中（confirm 待ち～画像読み込み完了まで）の多重発火を防ぐフラグ。
+// これが無いと矢印キーの長押し等で openIndex が二重に走り、古い読み込みが後から
+// curIdx/regions を上書きして「はいを押しても画像が切り替わらない」ように見えることがある
+let switchingImage = false;
+
+const EFF_COLOR = { mosaic: '#4f8cff', white: '#ffffff', black: '#ff7ac0' };
+const EFF_MARK = { mosaic: 'M', white: 'W', black: 'K' };
+const SHAPE_MARK = { rect: '▭', ellipse: '◯', stroke: '🖌' };
+
+// 筆ペンの範囲は x/y/w/h を持たないので、枠・一覧・当たり判定はこの外接矩形で扱う
+function regionBox(r) {
+  if (r.shape !== 'stroke') return { x: r.x, y: r.y, w: r.w, h: r.h };
+  const rad = r.r || 8;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [px, py] of r.pts || []) {
+    x0 = Math.min(x0, px - rad); y0 = Math.min(y0, py - rad);
+    x1 = Math.max(x1, px + rad); y1 = Math.max(y1, py + rad);
+  }
+  if (!isFinite(x0)) return { x: 0, y: 0, w: 0, h: 0 };
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+// 点と線分の距離（筆ペンの当たり判定用）
+function distToSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len = dx * dx + dy * dy;
+  let t = len ? ((px - ax) * dx + (py - ay) * dy) / len : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+// ============================================================
+// 起動
+// ============================================================
+async function boot() {
+  settings = await api.get('/api/settings');
+  fx = structuredClone(settings.effects || {});
+  curEffect = fx.default || 'mosaic';
+  $('setJson').value = JSON.stringify(settings, null, 2);
+  bindFxPanel();
+  applyLayout();
+  const roots = await api.get('/api/roots');
+  $('rootSel').innerHTML = roots.map(r =>
+    `<option value="${r.index}" ${r.exists ? '' : 'disabled'}>${r.label}${r.exists ? '' : '（見つかりません）'}</option>`).join('');
+  const first = roots.find(r => r.exists);
+  if (!first) { status('roots に有効なフォルダがありません（設定タブで指定してください）'); return; }
+  curRoot = first.index; $('rootSel').value = String(curRoot);
+  await loadTree('');
+  status('準備完了');
+}
+boot().catch(e => status('起動エラー: ' + e.message));
+
+// ---- タブ ----
+let activeTab = 'edit';
+async function showTab(name) {
+  activeTab = name;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x.dataset.tab === name));
+  document.querySelectorAll('main').forEach(m => m.classList.toggle('active', m.id === 'tab-' + name));
+  if (name === 'settings') await reloadSettings();
+  else if (name === 'gallery') await galleryEnter();
+  else resizeCanvas();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+// ============================================================
+// レイアウト（ペイン幅 / タイルの大きさ / 並び順を localStorage に覚える）
+// ============================================================
+const LS = {
+  get: (k, d) => { const v = localStorage.getItem('mosaic.' + k); return v === null ? d : v; },
+  set: (k, v) => localStorage.setItem('mosaic.' + k, v),
+};
+const DEFAULT_LAYOUT = { browseW: 250, fxW: 230, tileW: 84, gTileW: 150 };
+
+function setVar(name, px) { document.documentElement.style.setProperty('--' + name, px + 'px'); }
+
+// タイルの行高は grid-auto-rows の確定値でなければならない (CLAUDE.md 参照)。
+// 幅を変えるときは行高も必ず一緒に更新する
+function setTile(w, prefix = 'tile') {
+  setVar(prefix + 'W', w);
+  setVar(prefix + 'H', prefix === 'tile' ? Math.round(w * 1.4) : Math.round(w * 1.4) + 30);
+}
+
+function applyLayout() {
+  setVar('browseW', +LS.get('browseW', DEFAULT_LAYOUT.browseW));
+  setVar('fxW', +LS.get('fxW', DEFAULT_LAYOUT.fxW));
+  const tw = +LS.get('tileW', DEFAULT_LAYOUT.tileW), gw = +LS.get('gTileW', DEFAULT_LAYOUT.gTileW);
+  setTile(tw); setTile(gw, 'gTile');
+  $('tileSize').value = tw; $('gTileSize').value = gw;
+  $('sortKey').value = sortKey; $('gSortKey').value = sortKey;
+  updateSortDirBtn();
+}
+
+// 左は右に引くほど広がり、右ペインは逆向き (invert)
+function makeResizer(el, varName, min, max, invert) {
+  el.addEventListener('mousedown', e => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--' + varName));
+    el.classList.add('on'); document.body.classList.add('resizing');
+    const move = ev => {
+      const w = Math.max(min, Math.min(max, w0 + (invert ? x0 - ev.clientX : ev.clientX - x0)));
+      setVar(varName, Math.round(w));
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+      el.classList.remove('on'); document.body.classList.remove('resizing');
+      LS.set(varName, Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--' + varName))));
+      resizeCanvas(); draw();
+    };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  });
+  el.addEventListener('dblclick', () => {
+    setVar(varName, DEFAULT_LAYOUT[varName]); LS.set(varName, DEFAULT_LAYOUT[varName]);
+    resizeCanvas(); draw();
+  });
+}
+makeResizer($('rzBrowse'), 'browseW', 150, 900, false);
+makeResizer($('rzFx'), 'fxW', 170, 600, true);
+
+$('tileSize').oninput = () => { setTile(+$('tileSize').value); LS.set('tileW', $('tileSize').value); };
+$('gTileSize').oninput = () => { setTile(+$('gTileSize').value, 'gTile'); LS.set('gTileW', $('gTileSize').value); };
+
+function toggleBrowsePane() {
+  $('browsePane').classList.toggle('collapsed');
+  resizeCanvas(); draw();
+}
+
+async function reloadSettings() {
+  try {
+    settings = await api.get('/api/settings');
+    $('setJson').value = JSON.stringify(settings, null, 2);
+    $('setHint').textContent = 'ディスクから再読込しました';
+  } catch (e) { $('setHint').textContent = '再読込エラー: ' + e.message; }
+}
+$('setReload').onclick = reloadSettings;
+$('setSave').onclick = async () => {
+  try {
+    const obj = JSON.parse($('setJson').value);
+    await api.put('/api/settings', obj);
+    settings = obj; fx = structuredClone(settings.effects || {});
+    bindFxPanel(); syncFxPanel(); requestRender();
+    $('setHint').textContent = '保存しました';
+  } catch (e) { $('setHint').textContent = '保存エラー: ' + e.message; }
+};
+
+// ============================================================
+// フォルダ / サムネイル
+// ============================================================
+$('rootSel').onchange = async () => { curRoot = +$('rootSel').value; await loadTree(''); galleryInvalidate(); };
+
+// 名前は自然順 (_2 が _10 より前に来るように)。日時・サイズは同値のとき名前で決める
+const NAME_CMP = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
+function sortFiles(arr) {
+  const by = { name: null, mtime: f => f.mtime, size: f => f.size }[sortKey];
+  arr.sort((a, b) => {
+    const d = by ? by(a) - by(b) : NAME_CMP.compare(a.path, b.path);
+    return (d || NAME_CMP.compare(a.path, b.path)) * sortDir;
+  });
+  return arr;
+}
+
+function updateSortDirBtn() {
+  const m = sortDir > 0 ? '▲' : '▼';
+  $('sortDir').textContent = m; $('gSortDir').textContent = m;
+  $('sortDir').title = $('gSortDir').title = sortDir > 0 ? '昇順（クリックで降順）' : '降順（クリックで昇順）';
+}
+
+// 並べ替えると配列の添字が変わる。curIdx は「今開いている画像の path」から張り直す
+function resortFiles() {
+  const cur = curIdx >= 0 ? files[curIdx].path : null;
+  sortFiles(files);
+  curIdx = cur === null ? -1 : files.findIndex(f => f.path === cur);
+  renderThumbs();
+}
+
+function setSort(key, dir) {
+  sortKey = key; sortDir = dir;
+  LS.set('sortKey', key); LS.set('sortDir', dir);
+  $('sortKey').value = key; $('gSortKey').value = key;
+  updateSortDirBtn();
+  resortFiles(); galleryRender();
+}
+$('sortKey').onchange = () => setSort($('sortKey').value, sortDir);
+$('gSortKey').onchange = () => setSort($('gSortKey').value, sortDir);
+$('sortDir').onclick = () => setSort(sortKey, -sortDir);
+$('gSortDir').onclick = () => setSort(sortKey, -sortDir);
+
+async function loadTree(path) {
+  const t = await api.get(`/api/tree?root=${curRoot}&path=${encodeURIComponent(path)}`);
+  curPath = t.path; files = sortFiles(t.files); curIdx = -1;
+
+  const parts = curPath ? curPath.split('/') : [];
+  let acc = '';
+  const crumbs = ['<a data-p="">(root)</a>'].concat(parts.map(p => {
+    acc = acc ? acc + '/' + p : p;
+    return `<a data-p="${acc}">${p}</a>`;
+  }));
+  $('crumb').innerHTML = crumbs.join(' / ');
+  $('crumb').querySelectorAll('a').forEach(a => a.onclick = () => loadTree(a.dataset.p));
+
+  const up = curPath ? [`<div data-p="${parts.slice(0, -1).join('/')}">📁 ..</div>`] : [];
+  $('dirList').innerHTML = up.concat(t.dirs.map(d =>
+    `<div data-p="${curPath ? curPath + '/' + d : d}">📁 ${d}</div>`)).join('') ||
+    '<div style="color:var(--fg-dim);cursor:default">（サブフォルダなし）</div>';
+  $('dirList').querySelectorAll('div[data-p]').forEach(d => d.onclick = () => loadTree(d.dataset.p));
+
+  renderThumbs();
+  loadTriage(curPath);
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function renderThumbs() {
+  $('fileCount').textContent = `画像 ${files.length}`;
+  const sz = (settings.thumb && settings.thumb.size) || 180;
+  const only = $('triageOnly').checked;
+  $('thumbs').innerHTML = files.map((f, i) => {
+    const hit = f.triage && f.triage.state === 'hit';
+    const tip = hit ? `${f.name}\n⚠ ${f.triage.tags.join(', ')}` : f.name;
+    return `
+    <div class="thumb${i === curIdx ? ' sel' : ''}${only && !hit ? ' hide' : ''}" data-i="${i}" title="${esc(tip)}">
+      <img loading="lazy" src="/api/thumb?root=${curRoot}&size=${sz}&path=${encodeURIComponent(f.path)}" alt="">
+      ${hit ? '<span class="warn">⚠</span>' : ''}
+      ${f.hasOutput ? '<span class="done">✓</span>' : ''}
+    </div>`;
+  }).join('');
+  $('thumbs').querySelectorAll('.thumb').forEach(d => d.onclick = () => openIndex(+d.dataset.i));
+}
+
+// プロンプト (PNG の parameters) からの要修正候補判定。
+// 全ファイルのメタデータ読みなのでグリッド描画の後に走らせ、結果が来たら描き直す
+async function loadTriage(path) {
+  $('triageBar').style.display = 'none';
+  try {
+    const t = await api.get(`/api/triage?root=${curRoot}&path=${encodeURIComponent(path)}`);
+    if (!t.enabled || curPath !== path) return;
+    let hits = 0, known = 0;
+    for (const f of files) {
+      f.triage = t.files[f.path] || { state: 'none', tags: [] };
+      if (f.triage.state === 'hit') hits++;
+      if (f.triage.state !== 'none') known++;
+    }
+    $('triageBar').style.display = files.length ? 'flex' : 'none';
+    $('triageCount').textContent = known
+      ? `${hits} / ${known} 件${known < files.length ? `（プロンプト無し ${files.length - known}）` : ''}`
+      : 'プロンプト情報なし';
+    renderThumbs();
+  } catch { /* 判定は補助なので失敗しても編集作業は続けられる */ }
+}
+$('triageOnly').onchange = renderThumbs;
+
+// ←/→ は「絞り込みで隠れている画像」を飛ばす (グリッドの見た目と移動先を一致させる)
+function stepIndex(d) {
+  const only = $('triageOnly').checked;
+  for (let i = curIdx + d; i >= 0 && i < files.length; i += d) {
+    if (!only || (files[i].triage && files[i].triage.state === 'hit')) return i;
+  }
+  return -1;
+}
+
+// ============================================================
+// 画像の読み込み
+// ============================================================
+const srcCv = document.createElement('canvas');
+const layCv = document.createElement('canvas');
+const mskCv = document.createElement('canvas');
+const fxCv = document.createElement('canvas');
+let layKey = '', imgLoaded = false;
+
+const cv = $('cv'), ctx = cv.getContext('2d');
+let DPR = 1;
+let view = { scale: 1, ox: 0, oy: 0 };
+
+async function openIndex(i) {
+  if (i < 0 || i >= files.length) return;
+  if (switchingImage) return;
+  if (dirty && !confirm('未保存の範囲があります。破棄して次の画像を開きますか？')) return;
+  switchingImage = true;
+  const f = files[i];
+  const img = new Image();
+  img.onload = async () => {
+    try {
+      srcCv.width = img.naturalWidth; srcCv.height = img.naturalHeight;
+      srcCv.getContext('2d').drawImage(img, 0, 0);
+      imgLoaded = true; layKey = '';
+      if (regions.length) lastRegions = structuredClone(regions);
+      regions = []; sel.clear(); undoStack = []; redoStack = []; dirty = false;
+      lastSavedPath = ''; $('btnOpenFolder').disabled = true;
+      curIdx = i; renderThumbs();
+      // 既に _mosaic.png がある画像は、そこに埋めた範囲データを復元して再編集できるようにする
+      try {
+        const r = await api.get(`/api/regions?root=${curRoot}&path=${encodeURIComponent(f.path)}`);
+        if (r.found && r.regions.length) {
+          regions = r.regions;
+          status(`${f.name} — ${r.from} から範囲 ${regions.length} 件を復元しました`);
+        } else status(f.name);
+      } catch { status(f.name); }
+      resizeCanvas(); if ((settings.canvas || {}).fitOnLoad !== false) fitView();
+      syncFxPanel(); requestRender();
+    } finally {
+      switchingImage = false;
+    }
+  };
+  img.onerror = () => { status('画像を読み込めません: ' + f.name); switchingImage = false; };
+  img.src = `/api/image?root=${curRoot}&path=${encodeURIComponent(f.path)}`;
+}
+
+// 一覧タブから飛んできたとき用。そのファイルのフォルダを開いてから当該画像を選ぶ
+// (←/→ の移動が「同じフォルダの中」で完結するように、編集タブ側の状態を合わせる)
+async function openByPath(path) {
+  const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  if (dir !== curPath) await loadTree(dir);
+  const i = files.findIndex(f => f.path === path);
+  if (i < 0) { status('画像が見つかりません: ' + path); return; }
+  await showTab('edit');
+  openIndex(i);
+}
+
+// ============================================================
+// 一覧・検索タブ
+// ============================================================
+let gFiles = [], gTagList = [], gInited = false, gDirty = true;
+const gSel = { inc: new Set(), exc: new Set() };
+
+function galleryInvalidate() { gDirty = true; }
+
+// editor.html は毎回ディスクから配信されるので、サーバーだけ古いプロセスのままだと
+// 「新しい GUI が出るのに API が 404」になる。その状況をそのまま伝える
+function apiErr(e) {
+  return /Not Found/.test(e.message)
+    ? 'この API がサーバーにありません。server.py を再起動してください（GUI だけ新しく、サーバーが古いプロセスのままです）'
+    : e.message;
+}
+
+async function galleryEnter() {
+  if (!gInited) { gInited = true; await loadTagCloud(); }
+  if (gDirty) { gDirty = false; await gallerySearch(); }
+}
+
+async function loadTagCloud(rebuild) {
+  $('gStatus').textContent = rebuild ? 'インデックス再構築中...' : 'インデックス確認中...';
+  try {
+    const r = await api.get(`/api/index?root=${curRoot}${rebuild ? '&rebuild=1' : ''}`);
+    gTagList = r.tags || [];
+    $('gStatus').textContent = `画像 ${r.count} 件 / タグ ${gTagList.length} 種（${r.updated} 件更新, ${r.ms}ms）`;
+    renderTagCloud();
+  } catch (e) { $('gStatus').textContent = 'インデックスエラー: ' + apiErr(e); }
+}
+
+// よく出るタグをクリックで足し引きできるようにする (1クリック目=含む, 2クリック目=除外, 3回目=解除)
+function renderTagCloud() {
+  const top = gTagList.slice(0, 60);
+  $('gTags').innerHTML = top.map(t => {
+    const cls = gSel.inc.has(t.tag) ? ' on' : gSel.exc.has(t.tag) ? ' ex' : '';
+    return `<span class="tagchip${cls}" data-t="${esc(t.tag)}">${esc(t.tag)} <span style="opacity:.6">${t.n}</span></span>`;
+  }).join('') || '<span class="hint">タグ情報なし</span>';
+  $('gTags').querySelectorAll('.tagchip[data-t]').forEach(el => el.onclick = () => {
+    const t = el.dataset.t;
+    if (gSel.inc.has(t)) { gSel.inc.delete(t); gSel.exc.add(t); }
+    else if (gSel.exc.has(t)) gSel.exc.delete(t);
+    else gSel.inc.add(t);
+    syncQueryFromChips();
+    gallerySearch();
+  });
+}
+
+// チップ ⇔ 検索文字列は片方向 (チップ操作で文字列を作り直す)。
+// 手入力した条件はチップに戻さず、そのまま検索文字列として使う
+function syncQueryFromChips() {
+  const parts = [...gSel.inc].concat([...gSel.exc].map(t => '-' + t));
+  $('gQuery').value = parts.join(', ');
+}
+
+function queryChips() {
+  gSel.inc.clear(); gSel.exc.clear();
+  for (const p of $('gQuery').value.split(',')) {
+    const t = p.trim();
+    if (!t) continue;
+    if (/^[-!]/.test(t)) gSel.exc.add(t.replace(/^[-!]\s*/, '')); else gSel.inc.add(t);
+  }
+}
+
+async function gallerySearch() {
+  const q = $('gQuery').value.trim();
+  const rec = $('gRecursive').checked ? '' : `&path=${encodeURIComponent(curPath)}`;
+  queryChips(); renderTagCloud();
+  $('gStatus').textContent = '検索中...';
+  try {
+    const r = await api.get(`/api/search?root=${curRoot}&q=${encodeURIComponent(q)}${rec}`);
+    gFiles = r.files;
+    $('gStatus').textContent = `${r.total} 件` + (q ? `（${q}）` : '')
+      + (r.files.length < r.total ? ` — 先頭 ${r.files.length} 件を表示` : '');
+    galleryRender();
+  } catch (e) { $('gStatus').textContent = '検索エラー: ' + apiErr(e); }
+}
+
+function galleryRender() {
+  if (!gInited) return;
+  const sz = Math.min(512, Math.max(120, Math.round(+$('gTileSize').value * 1.5)));
+  const nameQ = $('gName').value.trim().toLowerCase();
+  const list = sortFiles(gFiles.slice()).filter(f =>
+    (!$('gTriageOnly').checked || (f.triage && f.triage.state === 'hit')) &&
+    (!$('gUndoneOnly').checked || !f.hasOutput) &&
+    (!nameQ || f.path.toLowerCase().includes(nameQ)));
+  $('gThumbs').innerHTML = list.map(f => {
+    const hit = f.triage && f.triage.state === 'hit';
+    const tip = `${f.path}\n${new Date(f.mtime * 1000).toLocaleString()}`
+      + (hit ? `\n⚠ ${f.triage.tags.join(', ')}` : '') + `\n${(f.tags || []).slice(0, 24).join(', ')}`;
+    return `
+    <div class="thumb" data-p="${esc(f.path)}" title="${esc(tip)}">
+      <img loading="lazy" src="/api/thumb?root=${curRoot}&size=${sz}&path=${encodeURIComponent(f.path)}" alt="">
+      ${hit ? '<span class="warn">⚠</span>' : ''}
+      ${f.hasOutput ? '<span class="done" style="bottom:32px">✓</span>' : ''}
+      <div class="cap">${esc(f.dir ? f.dir + '/' : '')}<br>${esc(f.name)}</div>
+    </div>`;
+  }).join('') || '<div class="hint">該当なし</div>';
+  $('gThumbs').querySelectorAll('.thumb[data-p]').forEach(d => d.onclick = () => openByPath(d.dataset.p));
+}
+
+$('gSearch').onclick = () => gallerySearch();
+$('gQuery').addEventListener('keydown', e => { if (e.key === 'Enter') gallerySearch(); });
+$('gClear').onclick = () => { $('gQuery').value = ''; $('gName').value = ''; gallerySearch(); };
+$('gRecursive').onchange = () => gallerySearch();
+$('gReindex').onclick = async () => { await loadTagCloud(true); await gallerySearch(); };
+['gTriageOnly', 'gUndoneOnly'].forEach(id => $(id).onchange = galleryRender);
+$('gName').addEventListener('input', galleryRender);
+
+// ============================================================
+// 効果パネル
+// ============================================================
+function bindFxPanel() {
+  const m = fx.mosaic || (fx.mosaic = {});
+  const b = fx.blur || (fx.blur = {});
+  $('mosMode').value = m.mode || 'auto';
+  $('mosRatio').value = m.ratio ?? 100;
+  $('mosMinPx').value = m.minPx ?? 4;
+  $('mosManualPx').value = m.manualPx ?? 8;
+  $('blurOn').checked = b.enabled !== false;
+  $('blurRadius').value = b.radius ?? 6;
+  $('brushRadius').value = (fx.brush || (fx.brush = {})).radius ?? 40;
+  $('feather').value = fx.feather ?? 0;
+  syncFxPanel();
+}
+
+function brushRadius() { return Math.max(2, +$('brushRadius').value || 40); }
+
+function syncFxPanel() {
+  $('mosAutoRow').style.display = $('mosMode').value === 'auto' ? '' : 'none';
+  $('mosManualRow').style.display = $('mosMode').value === 'manual' ? '' : 'none';
+  $('blurVal').textContent = $('blurRadius').value + 'px';
+  $('brushVal').textContent = '⌀' + brushRadius() * 2 + 'px';
+  // モザイクはブロック格子に吸着するので、筆がブロック数個ぶんしかないと四角く見える
+  const bd = brushRadius() * 2, blk = imgLoaded ? blockSize() : 0;
+  const thin = blk && curEffect === 'mosaic' && bd < blk * 3;
+  $('brushHint').textContent = thin ? `⚠ ブロック ${blk}px に対して筆が細く、四角く出ます` : '';
+  $('brushHint').style.color = thin ? 'var(--warn)' : '';
+  $('featherVal').textContent = $('feather').value + 'px';
+  for (const [k, id] of [['mosaic', 'effMosaic'], ['white', 'effWhite'], ['black', 'effBlack']])
+    $(id).classList.toggle('on', curEffect === k);
+  $('blockHint').textContent = imgLoaded
+    ? `実効ブロック ${blockSize()}px（画像 ${srcCv.width}×${srcCv.height}）　[ / ]`
+    : '実効ブロック —　[ / ]';
+}
+
+function readFxPanel() {
+  fx.brush = fx.brush || {};
+  fx.brush.radius = brushRadius();
+  fx.mosaic.mode = $('mosMode').value;
+  fx.mosaic.ratio = +$('mosRatio').value || 100;
+  fx.mosaic.minPx = +$('mosMinPx').value || 4;
+  fx.mosaic.manualPx = +$('mosManualPx').value || 8;
+  fx.blur.enabled = $('blurOn').checked;
+  fx.blur.radius = +$('blurRadius').value || 0;
+  fx.feather = +$('feather').value || 0;
+}
+
+['mosMode', 'mosRatio', 'mosMinPx', 'mosManualPx', 'blurOn', 'blurRadius', 'brushRadius', 'feather']
+  .forEach(id => $(id).addEventListener('input', () => { readFxPanel(); syncFxPanel(); requestRender(); }));
+
+// 選択中があればそれ、無ければカーソルが乗っている範囲を対象にする
+function activeTargets() {
+  if (sel.size) return [...sel];
+  return hover >= 0 ? [hover] : [];
+}
+
+function setEffect(k) {
+  curEffect = k;
+  const t = activeTargets();
+  if (t.length) { pushUndo(); t.forEach(i => regions[i].effect = k); }
+  syncFxPanel(); requestRender();
+}
+$('effMosaic').onclick = () => setEffect('mosaic');
+$('effWhite').onclick = () => setEffect('white');
+$('effBlack').onclick = () => setEffect('black');
+
+// server.py の compute_block と同じ式（プレビューと実出力を一致させるため）
+function blockSize() {
+  const m = fx.mosaic || {};
+  if (m.mode === 'manual') return Math.max(1, m.manualPx | 0 || 8);
+  const ratio = Math.max(1, m.ratio | 0 || 100);
+  return Math.max(m.minPx | 0 || 4, Math.floor(Math.max(srcCv.width, srcCv.height) / ratio));
+}
+
+// ============================================================
+// 合成（server.py の render_image と同じ手順）
+// ============================================================
+function buildMosaicLayer() {
+  const w = srcCv.width, h = srcCv.height, blk = blockSize();
+  const R = fx.blur.enabled ? (fx.blur.radius || 0) : 0;
+  const key = `${w}x${h}|${blk}|${R}`;
+  if (layKey === key) return;
+  layKey = key;
+  const bw = Math.max(1, Math.floor(w / blk)), bh = Math.max(1, Math.floor(h / blk));
+  const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
+  const tc = tmp.getContext('2d');
+  if (R > 0) tc.filter = `blur(${R}px)`;
+  tc.drawImage(srcCv, 0, 0);
+  const sm = document.createElement('canvas'); sm.width = bw; sm.height = bh;
+  const sc = sm.getContext('2d');
+  sc.imageSmoothingEnabled = true; sc.imageSmoothingQuality = 'high';
+  sc.drawImage(tmp, 0, 0, w, h, 0, 0, bw, bh);
+  layCv.width = w; layCv.height = h;
+  const lc = layCv.getContext('2d');
+  lc.imageSmoothingEnabled = false;
+  lc.drawImage(sm, 0, 0, bw, bh, 0, 0, w, h);
+}
+
+function pathRegion(c, r) {
+  c.beginPath();
+  if (r.shape === 'ellipse') c.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.abs(r.w) / 2, Math.abs(r.h) / 2, 0, 0, Math.PI * 2);
+  else c.rect(r.x, r.y, r.w, r.h);
+}
+
+// 筆ペン1本ぶんをマスクに描く。丸キャップ・丸ジョイントの太線 = server.py の
+// 「line(joint=curve) + 各頂点に円」と同じ形になる
+function paintStroke(c, r, color) {
+  const pts = r.pts || [], rad = r.r || 8;
+  if (!pts.length) return;
+  if (pts.length === 1) {
+    c.fillStyle = color; c.beginPath();
+    c.arc(pts[0][0], pts[0][1], rad, 0, Math.PI * 2); c.fill();
+    return;
+  }
+  c.strokeStyle = color; c.lineWidth = rad * 2;
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+  c.stroke();
+}
+
+function composite() {
+  const w = srcCv.width, h = srcCv.height;
+  fxCv.width = w; fxCv.height = h;
+  const fc = fxCv.getContext('2d');
+  fc.drawImage(srcCv, 0, 0);
+  const feather = fx.feather || 0;
+  for (const kind of ['mosaic', 'white', 'black']) {
+    const rs = regions.filter(r => (r.effect || 'mosaic') === kind);
+    if (!rs.length) continue;
+    mskCv.width = w; mskCv.height = h;
+    const mc = mskCv.getContext('2d');
+    mc.fillStyle = '#fff';
+    for (const r of rs) {
+      if (r.shape === 'stroke') paintStroke(mc, r, '#fff');
+      else { mc.fillStyle = '#fff'; pathRegion(mc, r); mc.fill(); }
+    }
+    // サーバー側は「全図形を塗ってからマスク全体を1回ぼかす」ので同じ手順にする
+    if (feather > 0) {
+      const t = document.createElement('canvas'); t.width = w; t.height = h;
+      const t2 = t.getContext('2d'); t2.filter = `blur(${feather}px)`; t2.drawImage(mskCv, 0, 0);
+      mc.clearRect(0, 0, w, h); mc.drawImage(t, 0, 0);
+    }
+    mc.globalCompositeOperation = 'source-in';
+    if (kind === 'mosaic') { buildMosaicLayer(); mc.drawImage(layCv, 0, 0); }
+    else { mc.fillStyle = (fx[kind] || {}).color || (kind === 'white' ? '#ffffff' : '#000000'); mc.fillRect(0, 0, w, h); }
+    mc.globalCompositeOperation = 'source-over';
+    fc.drawImage(mskCv, 0, 0);
+  }
+}
+
+// ============================================================
+// 描画
+// ============================================================
+function resizeCanvas() {
+  const r = $('cvWrap').getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1;
+  cv.width = Math.max(1, Math.round(r.width * DPR));
+  cv.height = Math.max(1, Math.round(r.height * DPR));
+  cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px';
+}
+new ResizeObserver(() => { resizeCanvas(); draw(); }).observe($('cvWrap'));
+
+function fitView() {
+  const r = $('cvWrap').getBoundingClientRect();
+  view.scale = Math.min(r.width / srcCv.width, r.height / srcCv.height) * 0.97;
+  view.ox = (r.width - srcCv.width * view.scale) / 2;
+  view.oy = (r.height - srcCv.height * view.scale) / 2;
+}
+
+let renderPending = false;
+function requestRender() {
+  if (renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(() => { renderPending = false; composite(); draw(); renderRegionList(); });
+}
+
+function draw() {
+  const w = cv.width / DPR, h = cv.height / DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#101114'; ctx.fillRect(0, 0, w, h);
+  if (!imgLoaded) { $('cvInfo').textContent = '画像を選択してください'; return; }
+
+  ctx.save();
+  ctx.translate(view.ox, view.oy); ctx.scale(view.scale, view.scale);
+  ctx.imageSmoothingEnabled = view.scale < 1;
+  ctx.drawImage(fxCv, 0, 0);
+  ctx.restore();
+
+  const s = view.scale;
+  const drawing = drag && (drag.mode === 'new' || drag.mode === 'paint') ? drag.i : -1;
+  regions.forEach((r, i) => {
+    // 枠は「常時表示ON」「選択中」「カーソルが乗っている」「今引いている最中」のみ
+    if (!(showAllFrames || sel.has(i) || i === hover || i === drawing)) return;
+    const bb = regionBox(r);
+    const x = bb.x * s + view.ox, y = bb.y * s + view.oy, rw = bb.w * s, rh = bb.h * s;
+    const strong = sel.has(i) || i === drawing;
+    ctx.strokeStyle = EFF_COLOR[r.effect || 'mosaic'];
+
+    if (r.shape === 'stroke') {
+      // 筆ペンは外接矩形ではなく「実際に効果がかかる形」をそのまま薄く塗って示す。
+      // 矩形枠にすると四角い範囲がかかったように見えてしまう
+      ctx.globalAlpha = strong ? 0.38 : (i === hover ? 0.30 : 0.16);
+      const pts = r.pts || [], rad = (r.r || 8) * s;
+      if (pts.length === 1) {
+        ctx.fillStyle = EFF_COLOR[r.effect || 'mosaic'];
+        ctx.beginPath(); ctx.arc(pts[0][0] * s + view.ox, pts[0][1] * s + view.oy, rad, 0, Math.PI * 2); ctx.fill();
+      } else if (pts.length) {
+        ctx.lineWidth = rad * 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(pts[0][0] * s + view.ox, pts[0][1] * s + view.oy);
+        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0] * s + view.ox, pts[k][1] * s + view.oy);
+        ctx.stroke();
+        ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+      }
+    } else {
+      ctx.lineWidth = strong ? 2 : 1;
+      ctx.globalAlpha = strong || i === hover ? 1 : 0.55;
+      ctx.setLineDash(r.shape === 'ellipse' ? [5, 3] : []);
+      ctx.beginPath();
+      if (r.shape === 'ellipse') ctx.ellipse(x + rw / 2, y + rh / 2, Math.abs(rw) / 2, Math.abs(rh) / 2, 0, 0, Math.PI * 2);
+      else ctx.rect(x, y, rw, rh);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = EFF_COLOR[r.effect || 'mosaic'];
+    ctx.font = '11px Consolas, monospace';
+    ctx.fillText(EFF_MARK[r.effect || 'mosaic'], x + 3, y + 12);
+    ctx.globalAlpha = 1;
+    if (sel.has(i)) for (const p of handlePoints(r)) {
+      ctx.fillStyle = '#fff'; ctx.fillRect(p.x - 3.5, p.y - 3.5, 7, 7);
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.strokeRect(p.x - 3.5, p.y - 3.5, 7, 7);
+    }
+  });
+
+  // 筆ペン: 筆の太さそのままの円カーソル (Ctrl+ホイールで大きさが変わるのが見える)
+  if (mouse.in && tool === 'brush') {
+    const rad = brushRadius() * s;
+    ctx.strokeStyle = EFF_COLOR[curEffect]; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, rad, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, rad + 1.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+  // 矩形・円ツール中の十字ガイド (どこから引き始めるか分かるように)
+  else if (mouse.in && tool !== 'pan' && !drag) {
+    ctx.strokeStyle = 'rgba(255,255,255,.30)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(mouse.x) + .5, 0); ctx.lineTo(Math.round(mouse.x) + .5, h);
+    ctx.moveTo(0, Math.round(mouse.y) + .5); ctx.lineTo(w, Math.round(mouse.y) + .5);
+    ctx.stroke();
+  }
+  // ドラッグ中は実サイズを手元に表示
+  if (drawing >= 0 && regions[drawing].shape !== 'stroke') {
+    const r = regions[drawing];
+    const label = `${Math.abs(Math.round(r.w))}×${Math.abs(Math.round(r.h))}`;
+    ctx.font = '12px Consolas, monospace';
+    const tw = ctx.measureText(label).width;
+    const lx = Math.min(mouse.x + 12, w - tw - 10), ly = Math.min(mouse.y + 24, h - 6);
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(lx - 4, ly - 13, tw + 8, 17);
+    ctx.fillStyle = '#fff'; ctx.fillText(label, lx, ly);
+  }
+
+  $('cvInfo').textContent =
+    `${Math.round(view.scale * 100)}%　${srcCv.width}×${srcCv.height}　範囲 ${regions.length}`
+    + (hover >= 0 ? `　▸ ${Math.round(regionBox(regions[hover]).w)}×${Math.round(regionBox(regions[hover]).h)}（右クリックで削除）` : '')
+    + (dirty ? '　● 未保存' : '');
+}
+
+function renderRegionList() {
+  $('regionCount').textContent = regions.length ? `${regions.length}` : '';
+  $('regionList').innerHTML = regions.map((r, i) => {
+    const bb = regionBox(r);
+    return `<div data-i="${i}" class="${sel.has(i) ? 'sel' : ''}">
+      <span style="color:${EFF_COLOR[r.effect || 'mosaic']}">${SHAPE_MARK[r.shape] || '▭'} ${EFF_MARK[r.effect || 'mosaic']}</span>
+      <span style="color:var(--fg-dim)">${Math.round(bb.w)}×${Math.round(bb.h)}${r.shape === 'stroke' ? ` ⌀${r.r * 2}` : ''}</span>
+    </div>`;
+  }).join('') || '<div style="color:var(--fg-dim);cursor:default">（なし）</div>';
+  $('regionList').querySelectorAll('div[data-i]').forEach(d => d.onclick = e => {
+    const i = +d.dataset.i;
+    if (e.shiftKey) sel.has(i) ? sel.delete(i) : sel.add(i);
+    else { sel.clear(); sel.add(i); }
+    requestRender();
+  });
+}
+
+// ============================================================
+// マウス操作
+// ============================================================
+const toImg = (sx, sy) => ({ x: (sx - view.ox) / view.scale, y: (sy - view.oy) / view.scale });
+
+function handlePoints(r) {
+  if (r.shape === 'stroke') return [];   // 筆ペンはリサイズ不可 (移動のみ)
+  const s = view.scale, x = r.x * s + view.ox, y = r.y * s + view.oy, w = r.w * s, h = r.h * s;
+  return [
+    { x, y, k: 'nw' }, { x: x + w / 2, y, k: 'n' }, { x: x + w, y, k: 'ne' },
+    { x: x + w, y: y + h / 2, k: 'e' }, { x: x + w, y: y + h, k: 'se' },
+    { x: x + w / 2, y: y + h, k: 's' }, { x, y: y + h, k: 'sw' }, { x, y: y + h / 2, k: 'w' },
+  ];
+}
+
+function hitHandle(sx, sy) {
+  for (const i of sel) for (const p of handlePoints(regions[i]))
+    if (Math.abs(sx - p.x) <= 5 && Math.abs(sy - p.y) <= 5) return { i, k: p.k };
+  return null;
+}
+
+function hitRegion(sx, sy) {
+  const p = toImg(sx, sy);
+  for (let i = regions.length - 1; i >= 0; i--) {
+    const r = regions[i];
+    if (r.shape === 'stroke') {
+      const pts = r.pts || [], rad = r.r || 8;
+      if (pts.length === 1) { if (Math.hypot(p.x - pts[0][0], p.y - pts[0][1]) <= rad) return i; continue; }
+      for (let k = 1; k < pts.length; k++)
+        if (distToSeg(p.x, p.y, pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1]) <= rad) return i;
+    } else if (r.shape === 'ellipse') {
+      const dx = (p.x - (r.x + r.w / 2)) / (r.w / 2), dy = (p.y - (r.y + r.h / 2)) / (r.h / 2);
+      if (dx * dx + dy * dy <= 1) return i;
+    } else if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
+function pushUndo() {
+  undoStack.push(JSON.stringify(regions));
+  if (undoStack.length > 80) undoStack.shift();
+  redoStack.length = 0;
+  dirty = true;
+}
+
+let drag = null, spaceDown = false;
+
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+// カーソル位置と、その下にある範囲を追う (枠のホバー表示・十字ガイド用)
+cv.addEventListener('mousemove', e => {
+  const rect = cv.getBoundingClientRect();
+  mouse.x = e.clientX - rect.left; mouse.y = e.clientY - rect.top; mouse.in = true;
+  if (!drag && imgLoaded) hover = hitRegion(mouse.x, mouse.y);
+  if (!drag) draw();
+});
+cv.addEventListener('mouseleave', () => { mouse.in = false; hover = -1; if (!drag) draw(); });
+
+cv.addEventListener('mousedown', e => {
+  if (!imgLoaded) return;
+  const rect = cv.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+
+  // 右クリック: カーソル下の範囲を1つ削除 (Ctrl+Z で戻せる)
+  if (e.button === 2) {
+    const hi = hitRegion(sx, sy);
+    if (hi >= 0) { pushUndo(); regions.splice(hi, 1); sel.clear(); hover = -1; requestRender(); }
+    return;
+  }
+  if (e.button === 1 || spaceDown) {
+    drag = { mode: 'pan', sx, sy, ox: view.ox, oy: view.oy };
+    e.preventDefault(); return;
+  }
+  if (e.button !== 0) return;
+
+  // 筆ペン: なぞった軌跡が1つの範囲になる (ドラッグ1回 = 範囲1件 = Undo 1回)
+  if (tool === 'brush') {
+    sel.clear();
+    pushUndo();
+    const p = toImg(sx, sy);
+    regions.push({ shape: 'stroke', r: brushRadius(), pts: [[p.x, p.y]], effect: curEffect });
+    drag = { mode: 'paint', i: regions.length - 1 };
+    requestRender(); return;
+  }
+
+  // 描画ツール (矩形/円) は常に新規作成。既存の範囲の上でもそのまま引ける。
+  // 移動・リサイズをしたいときは選択ツール (V) に切り替える
+  if (tool !== 'pan') {
+    sel.clear();
+    pushUndo();
+    const p = toImg(sx, sy);
+    regions.push({ shape: tool === 'ellipse' ? 'ellipse' : 'rect', x: p.x, y: p.y, w: 0, h: 0, effect: curEffect });
+    drag = { mode: 'new', i: regions.length - 1, start: p };
+    requestRender(); return;
+  }
+
+  const hh = hitHandle(sx, sy);
+  if (hh) {
+    pushUndo();
+    drag = { mode: 'resize', i: hh.i, k: hh.k, start: toImg(sx, sy), orig: { ...regions[hh.i] } };
+    return;
+  }
+  const hi = hitRegion(sx, sy);
+  if (hi >= 0) {
+    if (e.shiftKey) { sel.has(hi) ? sel.delete(hi) : sel.add(hi); }
+    else if (!sel.has(hi)) { sel.clear(); sel.add(hi); }
+    pushUndo();
+    drag = { mode: 'move', start: toImg(sx, sy), orig: [...sel].map(i => ({ i, ...structuredClone(regions[i]) })) };
+    requestRender(); return;
+  }
+  sel.clear();
+  drag = { mode: 'pan', sx, sy, ox: view.ox, oy: view.oy };
+  requestRender();
+});
+
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const rect = cv.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  mouse.x = sx; mouse.y = sy;
+
+  if (drag.mode === 'pan') {
+    view.ox = drag.ox + (sx - drag.sx); view.oy = drag.oy + (sy - drag.sy);
+    draw(); return;
+  }
+  const p = toImg(sx, sy);
+  if (drag.mode === 'paint') {
+    const r = regions[drag.i], pts = r.pts;
+    const [lx, ly] = pts[pts.length - 1];
+    // 点は間引く。細かく拾いすぎるとメタデータが肥大化するだけで見た目は変わらない
+    if (Math.hypot(p.x - lx, p.y - ly) >= Math.max(1, r.r * 0.25) && pts.length < 4000)
+      pts.push([Math.round(p.x), Math.round(p.y)]);
+  } else if (drag.mode === 'new') {
+    const r = regions[drag.i];
+    let w = p.x - drag.start.x, h = p.y - drag.start.y;
+    if (e.shiftKey) { const m = Math.max(Math.abs(w), Math.abs(h)); w = Math.sign(w || 1) * m; h = Math.sign(h || 1) * m; }
+    if (e.altKey) { r.x = drag.start.x - w; r.y = drag.start.y - h; r.w = w * 2; r.h = h * 2; }
+    else { r.x = drag.start.x; r.y = drag.start.y; r.w = w; r.h = h; }
+  } else if (drag.mode === 'move') {
+    const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+    for (const o of drag.orig) {
+      const r = regions[o.i];
+      if (r.shape === 'stroke') r.pts = o.pts.map(([px, py]) => [px + dx, py + dy]);
+      else { r.x = o.x + dx; r.y = o.y + dy; }
+    }
+  } else if (drag.mode === 'resize') {
+    const r = regions[drag.i], o = drag.orig;
+    const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+    let x = o.x, y = o.y, w = o.w, h = o.h;
+    if (drag.k.includes('w')) { x = o.x + dx; w = o.w - dx; }
+    if (drag.k.includes('e')) { w = o.w + dx; }
+    if (drag.k.includes('n')) { y = o.y + dy; h = o.h - dy; }
+    if (drag.k.includes('s')) { h = o.h + dy; }
+    Object.assign(r, { x, y, w, h });
+  }
+  requestRender();
+});
+
+window.addEventListener('mouseup', () => {
+  if (!drag) return;
+  if (drag.mode === 'paint') {
+    const r = regions[drag.i];
+    r.pts = r.pts.map(([px, py]) => [Math.round(px), Math.round(py)]);
+    sel.clear();
+  } else if (drag.mode === 'new') {
+    const r = regions[drag.i];
+    normalize(r);
+    // クリックしただけ（極小）の場合は範囲を作らずに戻す
+    if (r.w < 3 || r.h < 3) { regions.splice(drag.i, 1); undoStack.pop(); dirty = undoStack.length > 0; }
+    // 引き終わったら確定。ハンドルを出したままにしないので続けて次の範囲を引ける
+    sel.clear();
+  } else if (drag.mode === 'resize') normalize(regions[drag.i]);
+  else if (drag.mode === 'move') drag.orig.forEach(o => normalize(regions[o.i]));
+  drag = null;
+  if (mouse.in) hover = hitRegion(mouse.x, mouse.y);
+  requestRender();
+});
+
+function normalize(r) {
+  if (r.shape === 'stroke') return;   // 筆ペンは pts で持つので clamp 不要 (マスク描画時に自然に切れる)
+  if (r.w < 0) { r.x += r.w; r.w = -r.w; }
+  if (r.h < 0) { r.y += r.h; r.h = -r.h; }
+  // 画像外へはみ出した分は切り落とす。x だけ 0 に丸めると範囲全体がずれるので両端で clamp する
+  const x0 = Math.max(0, Math.round(r.x)), y0 = Math.max(0, Math.round(r.y));
+  const x1 = Math.min(srcCv.width, Math.round(r.x + r.w));
+  const y1 = Math.min(srcCv.height, Math.round(r.y + r.h));
+  r.x = x0; r.y = y0; r.w = Math.max(0, x1 - x0); r.h = Math.max(0, y1 - y0);
+}
+
+cv.addEventListener('wheel', e => {
+  if (!imgLoaded) return;
+  e.preventDefault();
+  // 筆ペン中の Ctrl+ホイールは筆の太さ (ズームは Alt+ホイール)
+  if (e.ctrlKey && tool === 'brush') {
+    const cur = brushRadius();
+    const next = Math.max(2, Math.min(300, Math.round(cur * (e.deltaY < 0 ? 1.15 : 1 / 1.15) + (e.deltaY < 0 ? 1 : -1))));
+    $('brushRadius').value = next;
+    $('brushRadius').dispatchEvent(new Event('input'));
+    draw(); return;
+  }
+  if (e.ctrlKey || (e.altKey && tool === 'brush')) {
+    const rect = cv.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const step = (settings.canvas || {}).zoomStep || 1.15;
+    const f = e.deltaY < 0 ? step : 1 / step;
+    const before = toImg(mx, my);
+    view.scale = Math.max(0.02, Math.min(view.scale * f, 40));
+    view.ox = mx - before.x * view.scale;
+    view.oy = my - before.y * view.scale;
+  } else if (e.shiftKey) view.ox -= e.deltaY;
+  else view.oy -= e.deltaY;
+  draw();
+}, { passive: false });
+
+// ============================================================
+// ツール / 表示
+// ============================================================
+function setTool(t) {
+  tool = t;
+  $('toolRect').classList.toggle('on', t === 'rect');
+  $('toolEllipse').classList.toggle('on', t === 'ellipse');
+  $('toolBrush').classList.toggle('on', t === 'brush');
+  $('toolPan').classList.toggle('on', t === 'pan');
+  // 筆ペンは canvas 上に自前の円カーソルを描くので OS カーソルは消す
+  cv.style.cursor = t === 'pan' ? 'grab' : (t === 'brush' ? 'none' : 'crosshair');
+  draw();
+}
+$('toolRect').onclick = () => setTool('rect');
+$('toolEllipse').onclick = () => setTool('ellipse');
+$('toolBrush').onclick = () => setTool('brush');
+$('toolPan').onclick = () => setTool('pan');
+setTool(tool);
+function toggleFrames() {
+  showAllFrames = !showAllFrames;
+  $('btnFrames').classList.toggle('on', showAllFrames);
+  draw();
+}
+$('btnFrames').onclick = toggleFrames;
+$('btnFit').onclick = () => { if (imgLoaded) { fitView(); draw(); } };
+$('btnZoom100').onclick = () => { if (!imgLoaded) return; const r = $('cvWrap').getBoundingClientRect(); const c = toImg(r.width / 2, r.height / 2); view.scale = 1; view.ox = r.width / 2 - c.x; view.oy = r.height / 2 - c.y; draw(); };
+$('btnClear').onclick = () => { if (regions.length) { pushUndo(); regions = []; sel.clear(); requestRender(); } };
+$('btnUndo').onclick = undo;
+$('btnRedo').onclick = redo;
+$('btnPasteLast').onclick = pasteLast;
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(JSON.stringify(regions));
+  regions = JSON.parse(undoStack.pop());
+  sel.clear(); dirty = true; requestRender();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(JSON.stringify(regions));
+  regions = JSON.parse(redoStack.pop());
+  sel.clear(); dirty = true; requestRender();
+}
+function pasteLast() {
+  if (!lastRegions.length) { status('流用できる範囲がありません（1枚編集してから使えます）'); return; }
+  pushUndo();
+  const base = regions.length;
+  regions = regions.concat(structuredClone(lastRegions));
+  sel.clear(); for (let i = base; i < regions.length; i++) sel.add(i);
+  regions.forEach(normalize);
+  status(`前の画像から範囲 ${lastRegions.length} 件を流用しました`);
+  requestRender();
+}
+
+// ============================================================
+// 保存 / 実出力確認
+// ============================================================
+async function save() {
+  if (!imgLoaded || curIdx < 0) return;
+  if (!regions.length) { $('saveHint').textContent = '範囲が1つもありません'; return; }
+  readFxPanel();
+  $('saveHint').textContent = '保存中...';
+  try {
+    const r = await api.post('/api/save', {
+      root: curRoot, path: files[curIdx].path, regions, effects: fx,
+    });
+    dirty = false;
+    lastRegions = structuredClone(regions);
+    lastSavedPath = r.path; $('btnOpenFolder').disabled = false;
+    files[curIdx].hasOutput = true; renderThumbs(); galleryInvalidate();
+    $('saveHint').textContent = `保存: ${r.saved}（ブロック ${r.block}px）`;
+    draw();
+  } catch (e) { $('saveHint').textContent = '保存エラー: ' + e.message; }
+}
+$('btnSave').onclick = save;
+
+async function openFolder() {
+  if (!lastSavedPath) return;
+  try { await api.post('/api/open-folder', { root: curRoot, path: lastSavedPath }); }
+  catch (e) { $('saveHint').textContent = 'フォルダを開けません: ' + e.message; }
+}
+$('btnOpenFolder').onclick = openFolder;
+
+// canvas.toBlob は原画の EXIF・PNG テキストチャンクを一切引き継がないので、
+// これだけで「メタデータなし」のダウンロードになる（サーバー保存とは別経路）
+function downloadImage() {
+  if (!imgLoaded || curIdx < 0) return;
+  readFxPanel(); composite();
+  const name = files[curIdx].name.replace(/\.[^.]+$/, '') + ((settings.output || {}).suffix || '_mosaic') + '.png';
+  fxCv.toBlob(blob => {
+    if (!blob) { $('saveHint').textContent = 'ダウンロードに失敗しました'; return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    $('saveHint').textContent = `ダウンロード: ${name}（メタデータなし）`;
+  }, 'image/png');
+}
+$('btnDownload').onclick = downloadImage;
+
+async function serverPreview() {
+  if (!imgLoaded || curIdx < 0) return;
+  readFxPanel();
+  $('saveHint').textContent = 'レンダ中...';
+  try {
+    const b = await api.blob('/api/render', { root: curRoot, path: files[curIdx].path, regions, effects: fx });
+    $('previewImg').src = URL.createObjectURL(b);
+    $('previewOverlay').classList.add('show');
+    $('saveHint').textContent = '実出力（サーバー側 Pillow）';
+  } catch (e) { $('saveHint').textContent = 'レンダエラー: ' + e.message; }
+}
+$('btnServerPreview').onclick = serverPreview;
+$('previewOverlay').onclick = () => $('previewOverlay').classList.remove('show');
+
+// ============================================================
+// ショートカット
+// ============================================================
+const SHORTCUTS = [
+  ['ドラッグ', '範囲を引く。離した時点で確定（描画ツール中は常に新規作成）'],
+  ['右クリック', 'カーソルが乗っている範囲を削除'],
+  ['R / E / B / V', '矩形 / 円 / 筆ペン / 選択・移動 ツール'],
+  ['Ctrl+ホイール（筆ペン中）', '筆の太さ。ズームは Alt+ホイール'],
+  ['H', '範囲の枠を常時表示 ⇔ カーソルが乗ったものだけ'],
+  ['1 / 2 / 3', 'モザイク / 白ベタ / 黒ベタ（選択中またはカーソル下の範囲を変更）'],
+  ['Ctrl+ホイール', 'カーソル位置を基準にズーム'],
+  ['ホイール / Shift+ホイール', '縦 / 横スクロール'],
+  ['Space+ドラッグ / 中ドラッグ', '一時パン'],
+  ['0 / F', '等倍 / ウィンドウにフィット'],
+  ['Shift+ドラッグ', '正方形・正円で描画'],
+  ['Alt+ドラッグ', '中心から描画'],
+  ['Delete / BackSpace', '選択中またはカーソル下の範囲を削除'],
+  ['Ctrl+A / Ctrl+D', '全範囲を選択 / 選択解除'],
+  ['Ctrl+Z / Ctrl+Shift+Z', '元に戻す / やり直し'],
+  ['Ctrl+C / Ctrl+V', '範囲をコピー / 貼り付け'],
+  ['Ctrl+Shift+V', '直前に編集した画像の範囲をまるごと流用'],
+  ['Ctrl+S', '保存（_mosaic 付きの別名。原画は上書きしない）'],
+  ['Ctrl+Enter', '実出力確認（サーバー側 Pillow のレンダ）'],
+  ['[ / ]', 'モザイク粒度 −/＋'],
+  ['Shift+[ / Shift+]', 'ブラー半径 −/＋'],
+  ['← / →', '前 / 次の画像'],
+  ['Ctrl+B', '左ペイン（フォルダ・サムネイル）の表示 / 非表示'],
+  ['Ctrl+G', '一覧・検索タブ ⇔ 編集タブ'],
+  ['ペイン境界のドラッグ', 'ペイン幅を変更（ダブルクリックで既定に戻す）'],
+  ['Ctrl+Alt+R', '設定を再読込'],
+  ['Esc', 'オーバーレイを閉じる / 選択解除'],
+  ['?', 'このショートカット一覧'],
+];
+$('helpModal').innerHTML = '<h2>ショートカット</h2><table>' +
+  SHORTCUTS.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>';
+$('btnHelp').onclick = () => $('helpOverlay').classList.add('show');
+$('helpOverlay').onclick = () => $('helpOverlay').classList.remove('show');
+
+function bumpNumber(id, d, min, max) {
+  const el = $(id);
+  el.value = Math.max(min, Math.min(max, (+el.value || 0) + d));
+  el.dispatchEvent(new Event('input'));
+}
+
+window.addEventListener('keyup', e => { if (e.code === 'Space') spaceDown = false; });
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') spaceDown = true;
+  const t = e.target;
+  if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
+    if (e.key === 'Escape') t.blur();
+    return;
+  }
+  const ctrl = e.ctrlKey || e.metaKey;
+
+  if (e.key === 'Escape') {
+    if ($('previewOverlay').classList.contains('show')) { $('previewOverlay').classList.remove('show'); return; }
+    if ($('helpOverlay').classList.contains('show')) { $('helpOverlay').classList.remove('show'); return; }
+    if (sel.size) { sel.clear(); requestRender(); }
+    return;
+  }
+  if (e.key === '?') { $('helpOverlay').classList.toggle('show'); e.preventDefault(); return; }
+
+  if (ctrl && e.code === 'KeyB') { toggleBrowsePane(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'KeyG') { showTab(activeTab === 'gallery' ? 'edit' : 'gallery'); e.preventDefault(); return; }
+  if (ctrl && e.altKey && e.code === 'KeyR') { reloadSettings(); e.preventDefault(); return; }
+  // ここから下は canvas 前提の操作なので、編集タブ以外では効かせない
+  if (activeTab !== 'edit') return;
+  if (ctrl && e.code === 'KeyS') { save(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'Enter') { serverPreview(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'KeyZ') { e.shiftKey ? redo() : undo(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'KeyY') { redo(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'KeyA') { sel = new Set(regions.map((_, i) => i)); requestRender(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'KeyD') { sel.clear(); requestRender(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'KeyC') { clipboard = [...sel].map(i => structuredClone(regions[i])); status(`範囲 ${clipboard.length} 件をコピー`); e.preventDefault(); return; }
+  if (ctrl && e.shiftKey && e.code === 'KeyV') { pasteLast(); e.preventDefault(); return; }
+  if (ctrl && e.code === 'KeyV') {
+    if (!clipboard.length) return;
+    pushUndo();
+    const base = regions.length;
+    clipboard.forEach(r => regions.push({ ...structuredClone(r), x: r.x + 16, y: r.y + 16 }));
+    sel.clear(); for (let i = base; i < regions.length; i++) sel.add(i);
+    requestRender(); e.preventDefault(); return;
+  }
+  if (ctrl) return;
+
+  switch (e.code) {
+    case 'KeyR': setTool('rect'); break;
+    case 'KeyE': setTool('ellipse'); break;
+    case 'KeyB': setTool('brush'); break;
+    case 'KeyV': setTool('pan'); break;
+    case 'Digit1': setEffect('mosaic'); break;
+    case 'Digit2': setEffect('white'); break;
+    case 'Digit3': setEffect('black'); break;
+    case 'KeyF': $('btnFit').click(); break;
+    case 'Digit0': $('btnZoom100').click(); break;
+    case 'KeyH': toggleFrames(); break;
+    case 'Delete': case 'Backspace': {
+      const t = new Set(activeTargets());
+      if (t.size) { pushUndo(); regions = regions.filter((_, i) => !t.has(i)); sel.clear(); hover = -1; requestRender(); }
+      break;
+    }
+    case 'BracketLeft':
+      e.shiftKey ? bumpNumber('blurRadius', -1, 0, 30)
+        : bumpNumber($('mosMode').value === 'manual' ? 'mosManualPx' : 'mosRatio',
+          $('mosMode').value === 'manual' ? -1 : 5, 1, 1000);
+      break;
+    case 'BracketRight':
+      e.shiftKey ? bumpNumber('blurRadius', 1, 0, 30)
+        : bumpNumber($('mosMode').value === 'manual' ? 'mosManualPx' : 'mosRatio',
+          $('mosMode').value === 'manual' ? 1 : -5, 1, 1000);
+      break;
+    case 'ArrowLeft': openIndex(stepIndex(-1)); break;
+    case 'ArrowRight': openIndex(stepIndex(1)); break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+window.addEventListener('beforeunload', e => {
+  if (dirty && (settings || {}).confirmBeforeClose !== false) { e.preventDefault(); e.returnValue = ''; }
+});
+</script>
+</body>
+</html>
