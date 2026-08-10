@@ -4,3 +4,10 @@
 *.png
 *log.jsonl
 SituationEditor/output/_free/api_log.jsonl
+
+# Python
+__pycache__/
+*.pyc
+
+# SituationEditor: 生成物は常にコミットしない (CLAUDE.md)
+SituationEditor/output/
