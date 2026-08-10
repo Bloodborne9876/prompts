@@ -51,6 +51,12 @@ library/               situations.json の可読エクスポート (自動生成
 - **ギャラリー** — output/ 配下の生成画像を folder/日付/ファイル名で絞り込み表示、選択削除、PNG infotext 表示
 - **設定** — settings.json の直接編集 (品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ)
 
+### 生成キュー
+
+`/api/generate`（レシピ）と `/api/generate-free`（フリー）は同じ `GEN_QUEUE` に積む共通キュー方式 (`server.py` の `queue_worker`)。
+実行中でも追加投入でき、レシピとフリーのジョブを混在させて積める。`/api/queue/{id}` で待機中の項目を個別取消可能。
+フリータブにはキュー表示 UI (`renderFrQueue`) がある。停止処理中 (`JOB["stop"]`) の間だけ追加投入は 409 で弾かれる。
+
 ## 開発ルール
 
 - `editor.html` は1ファイル完結。JS/CSS の分離やバンドラーは使わない
@@ -74,6 +80,7 @@ library/               situations.json の可読エクスポート (自動生成
 - `hr_additional_modules: ["Use same choices"]` を送らないと hires 時に VAE 等が外れる
 - `useBreak` は既定 false。Qwen エンコーダ系モデル (hakushiMixAnima) では BREAK を入れない
 - 出力ファイル名は `YYYYMMDD_HHMMSS_シード値_ハッシュ8桁.png` (ハッシュは日付+シードから決定論的に算出、時刻を含まないため resume 時に同一シードの既存ファイルを検出できる)
+- `editor.html` の `composePrompt()` / `tagCommonPrompt()` / `resolveFaceKey()` は `server.py` の `resolve_jobs()` と**同一仕様を保つこと**（コード側にも明記）。片方だけ変えるとプレビューと実生成のプロンプトがズレる
 
 ## テスト / 検証
 
@@ -81,6 +88,7 @@ library/               situations.json の可読エクスポート (自動生成
 
 - `scripts/verify_*.py` — API 接続・パラメータ確認用の手動スクリプト
 - `scripts/extract_png_prompts.py` — 既存PNG群の infotext からプロンプトを抽出しJSON化 (situations.json への取り込み判断の下調べ用、取り込み自体は別途手動)
+- `scripts/migrate_*.py` — data/*.json のスキーマ移行用ワンショットスクリプト (過去のスキーマ変更時に一度だけ実行するもの。現行スキーマとの対応は都度要確認)
 - GUI のテスト生成ボタン (🧪) — 1行分を生成して `output/<作品名>/_test/` に出力
 - DryRun (📄) — 全プロンプトとシードをプレビュー表示
 - フリータブでの構図・タグ試行 → 「📝 シチュエーション化」で直接ライブラリに取り込み
