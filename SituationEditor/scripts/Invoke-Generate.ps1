@@ -117,19 +117,24 @@ foreach ($step in $recipeDoc.steps) {
 
     $vars = @($situ.variations)
     if ($vars.Count -eq 0) { $vars = @('') }
-    $mode = if ($step.variationMode) { $step.variationMode } else { 'cycle' }
+    $varMode = if ($step.variationMode) { $step.variationMode } else { 'cycle' }
 
     $nn = '{0:00}' -f $stepIndex
     $count = [int]$step.count
     if ($Test) { $count = 1 }   # テストモード: 各stepから1枚だけ
+    # 表情の行ごと上書き (variationFaces = { "行番号(0始まり)" = faceId })。server.py resolve_jobs と同一仕様
+    $variationFaces = @{}
+    if ($step.variationFaces) { $step.variationFaces.PSObject.Properties | ForEach-Object { $variationFaces[$_.Name] = $_.Value } }
     for ($i = 0; $i -lt $count; $i++) {
-        $variation = if ($mode -eq 'random') { $vars | Get-Random } else { $vars[$i % $vars.Count] }
-        # 表情: step上書き ('inherit'/未指定=シチュエーション既定, 'none'=なし)。server.py と同一仕様
-        $faceKey = if ($step.face) { $step.face } else { 'inherit' }
+        $varIdx = if ($varMode -eq 'random') { Get-Random -Minimum 0 -Maximum $vars.Count } else { $i % $vars.Count }
+        $variation = $vars[$varIdx]
+        # 表情: variationFaces[行番号] (行ごと上書き) > step.face ('inherit'/未指定=シチュエーション既定, 'none'=なし) > situ.defaultFace
+        $faceKey = $variationFaces["$varIdx"]
+        if (-not $faceKey) { $faceKey = if ($step.face) { $step.face } else { 'inherit' } }
         if ($faceKey -eq 'inherit') { $faceKey = if ($situ.defaultFace) { $situ.defaultFace } else { 'none' } }
         $faceTags = ''
         if ($faceKey -ne 'none') {
-            if (-not $faceMap.ContainsKey($faceKey)) { throw "表情 '$faceKey' が faces.json にありません (step $stepIndex)" }
+            if (-not $faceMap.ContainsKey($faceKey)) { throw "表情 '$faceKey' が faces.json にありません (step $stepIndex, variation $($varIdx + 1))" }
             $faceTags = $faceMap[$faceKey]
         }
 
@@ -146,11 +151,11 @@ foreach ($step in $recipeDoc.steps) {
 
         # シード解決: step上書き > レシピ一括。increment は step指定なら行内+i、一括なら通し番号
         $stepOwn  = [bool]($step.seedMode -and $step.seedMode -ne 'inherit')
-        $mode     = if ($stepOwn) { $step.seedMode } else { $recipeSeedMode }
+        $seedMode = if ($stepOwn) { $step.seedMode } else { $recipeSeedMode }
         $seedBase = if ($stepOwn -and $null -ne $step.seed) { [long]$step.seed } else { $recipeSeedVal }
         $jobSeed  = -1
         if ($seedBase -ge 0) {
-            switch ($mode) {
+            switch ($seedMode) {
                 'fixed'     { $jobSeed = $seedBase }
                 'increment' { $jobSeed = $seedBase + $(if ($stepOwn) { $i } else { $jobs.Count }) }
             }

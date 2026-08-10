@@ -439,10 +439,16 @@ function composePrompt(char, outfitKey, situ, variation, faceTags) {
     joinTags(faceTags || '', tagCommonPrompt(situ, tagPrompts), situ.base, variation, settings.commonTail)
   ].filter(b => b && b.trim()).join(sep);
 }
-// step の表情を解決してタグ文字列を返す (server.py と同一仕様)
-function resolveFaceTags(st, situ) {
-  let key = st.face || 'inherit';
-  if (key === 'inherit') key = situ.defaultFace || 'none';
+// step の表情を解決してタグ文字列を返す (server.py resolve_jobs と同一仕様)
+// variationFaces[行番号](行ごと上書き) > st.face(stepごと上書き) > situ.defaultFace
+function resolveFaceKey(st, situ, varIdx) {
+  const override = st.variationFaces && st.variationFaces[varIdx];
+  if (override) return override;
+  const stepForced = (st.face && st.face !== 'inherit') ? st.face : null;
+  return stepForced || situ.defaultFace || 'none';
+}
+function resolveFaceTags(st, situ, varIdx) {
+  const key = resolveFaceKey(st, situ, varIdx || 0);
   if (key === 'none') return '';
   return faces.find(f => f.id === key)?.tags || '';
 }
@@ -493,7 +499,7 @@ function renderSituList() {
   if (curSitu) {
     $('sOutfit').value = curSitu.defaultOutfit || 'normal';
     $('sFace').value = curSitu.defaultFace || 'none';
-    $('sSize').value = curSitu.defaultSize || 'portrait';
+    $('sSize').value = curSitu.defaultSize || 'portrait_v';
     $('sPhase').value = phaseOf(curSitu);
   }
 }
@@ -548,7 +554,7 @@ function renderSituDetail() {
   $('sNegExtra').value = s.negativeExtra || '';
   $('sOutfit').value = s.defaultOutfit || 'normal';
   $('sFace').value = s.defaultFace || 'none';
-  $('sSize').value = s.defaultSize || 'portrait';
+  $('sSize').value = s.defaultSize || 'portrait_v';
 }
 function saveSituForm() {   // フォーム → オブジェクト反映
   const s = curSitu; if (!s) return;
@@ -924,7 +930,7 @@ function renderSteps() {
       <td>${String(i + 1).padStart(2, '0')}</td>
       <td><select data-f="situation" style="max-width:320px">${situ ? '' : `<option value="${st.situation}" selected>⚠ ${st.situation}</option>`}${situOpts}</select></td>
       <td><select data-f="outfit">${outfitKeys.map(k => `<option ${k === st.outfit ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
-      <td><select data-f="face" title="既定 = シチュエーションの既定の表情">${faceOptions(st.face, true)}</select></td>
+      <td><select data-f="face" title="既定 = シチュエーションの既定の表情">${faceOptions(st.face, true)}</select>${st.variationFaces && Object.keys(st.variationFaces).length ? `<span class="badge" title="🔬で行ごとの表情上書きが${Object.keys(st.variationFaces).length}件設定されています">🎭×${Object.keys(st.variationFaces).length}</span>` : ''}</td>
       <td><input type="number" data-f="count" value="${st.count}" min="1" style="width:64px"></td>
       <td><select data-f="size">${sizeKeys.map(k => `<option ${k === st.size ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
       <td><select data-f="variationMode"><option ${st.variationMode !== 'random' ? 'selected' : ''}>cycle</option><option ${st.variationMode === 'random' ? 'selected' : ''}>random</option></select></td>
@@ -980,12 +986,22 @@ function renderSteps() {
       const td = document.createElement('td');
       td.colSpan = 11;
       td.style.cssText = 'background:var(--bg);padding:8px 12px';
-      let html = `<div class="hint" style="margin-bottom:6px">「${situ.name}」の variation を1行ずつ生成／その場で編集（🧪=_test に確認用／▶=本番フォルダに反映。生成前に situations.json へ自動保存されます）。シードは step のシード設定が使われます。</div>`;
+      let html = `<div class="hint" style="margin-bottom:6px">「${situ.name}」の variation を1行ずつ生成／その場で編集（🧪=_test に確認用／▶=本番フォルダに反映。生成前に situations.json へ自動保存されます）。シードは step のシード設定が使われます。表情はこのレシピの行だけに適用されます（situations.json は変更されません）。</div>`;
       html += '<table style="width:100%">';
+      const fallbackFaceKey = resolveFaceKey(st, situ, -1); // -1: どのvariationFacesにも一致しない → step.face/situ.defaultFace までのフォールバックだけを見る
+      const fallbackFaceName = fallbackFaceKey === 'none' ? 'なし' : (faces.find(f => f.id === fallbackFaceKey)?.name || fallbackFaceKey);
       situ.variations.forEach((v, vi) => {
+        const faceSel = (st.variationFaces && st.variationFaces[vi]) || 'inherit';
         html += `<tr>
           <td style="width:32px;color:var(--fg-dim)">${String(vi + 1).padStart(2, '0')}</td>
           <td><input type="text" data-vtext data-vi="${vi}" value="${(v || '').replace(/"/g, '&quot;')}" class="tagcomp" style="width:100%;font-family:Consolas,monospace;font-size:12px;color:#b9d4a3"></td>
+          <td style="width:150px">
+            <select data-vface data-vi="${vi}" title="この行だけ表情を上書き（既定 = 右のフォールバック）">
+              <option value="inherit" ${faceSel === 'inherit' ? 'selected' : ''}>既定（${fallbackFaceName}）</option>
+              <option value="none" ${faceSel === 'none' ? 'selected' : ''}>なし</option>
+              ${faces.map(f => `<option value="${f.id}" ${f.id === faceSel ? 'selected' : ''}>${f.name}</option>`).join('')}
+            </select>
+          </td>
           <td style="width:80px"><input type="number" data-vcount value="1" min="1" style="width:60px" title="生成枚数"></td>
           <td style="width:190px;white-space:nowrap">
             <button class="ghost" data-vtest data-vi="${vi}" title="_test に確認用生成（保存してから生成）">🧪 テスト</button>
@@ -994,7 +1010,7 @@ function renderSteps() {
           </td>
         </tr>`;
       });
-      if (!situ.variations.length) html += `<tr><td colspan="4" class="hint">variation がありません（＋で追加）</td></tr>`;
+      if (!situ.variations.length) html += `<tr><td colspan="5" class="hint">variation がありません（＋で追加）</td></tr>`;
       html += '</table>';
       html += `<div class="toolbar" style="margin-top:6px">
         <button class="ghost" data-vadd>＋ variation 追加</button>
@@ -1002,6 +1018,12 @@ function renderSteps() {
       </div>`;
       td.innerHTML = html;
       td.querySelectorAll('[data-vtext]').forEach(el => el.onchange = () => { situ.variations[+el.dataset.vi] = el.value; });
+      td.querySelectorAll('[data-vface]').forEach(el => el.onchange = () => {
+        const vi = +el.dataset.vi;
+        if (el.value === 'inherit') { if (st.variationFaces) delete st.variationFaces[vi]; }
+        else { st.variationFaces = st.variationFaces || {}; st.variationFaces[vi] = el.value; }
+        renderSteps();
+      });
       td.querySelectorAll('[data-vdel]').forEach(btn => btn.onclick = ev => {
         ev.stopPropagation();
         situ.variations.splice(+btn.dataset.vi, 1);
@@ -1046,7 +1068,7 @@ $('stepAdd').onclick = () => {
     situation: firstSitu ? firstSitu.id : '',
     outfit: last ? last.outfit : 'normal',
     count: (firstSitu && firstSitu.variations.length) || 10,
-    size: last ? last.size : 'portrait',
+    size: last ? last.size : 'portrait_v',
     variationMode: 'cycle'
   });
   selStepIdx = r.steps.length - 1; renderSteps();
@@ -1172,7 +1194,7 @@ const HELP = {
     <h3>ボタン</h3>
     <ul>
       <li><b>🧪</b>(行): その行だけ枚数ぶんテスト生成 → <code>output/作品名/_test/</code></li>
-      <li><b>🔬</b>(行): variation を1行ずつ展開。その場でテキスト編集・追加・削除ができ、🧪/▶ を押すと自動で situations.json に保存してから生成（シチュエーションタブに移動しなくてよい）</li>
+      <li><b>🔬</b>(行): variation を1行ずつ展開。その場でテキスト編集・追加・削除ができ、🧪/▶ を押すと自動で situations.json に保存してから生成（シチュエーションタブに移動しなくてよい）。各行に表情セレクトがあり、行ごとに表情を上書きできる（例: 前半は悔しがり、後半はメス堕ち）。優先順位は <b>行の表情 &gt; step の表情 &gt; シチュエーションの既定</b>。行の上書きはこのレシピだけに保存され、situations.json 側は変わらない</li>
       <li><b>📄 DryRun</b>: 全プロンプト＋シードをプレビュー表示（生成しない）</li>
       <li><b>🔍 API生データ</b>: 直近にWebUIへ送った生リクエストJSON</li>
       <li><b>▶ 本生成</b>: 保存して全 step 生成</li>

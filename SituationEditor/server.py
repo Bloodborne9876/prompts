@@ -253,15 +253,18 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
         if not size:
             raise HTTPException(400, f"サイズプリセット '{size_key}' がありません (step {idx})")
 
-        # 表情: step上書き ('inherit'/未指定=シチュエーション既定, 'none'=なし) > situ.defaultFace
-        face_key = step.get("face") or "inherit"
-        if face_key == "inherit":
-            face_key = situ.get("defaultFace") or "none"
-        face_tags = ""
-        if face_key != "none":
+        # 表情: variationFaces[行番号] (行ごと上書き) > step.face ('inherit'/未指定=シチュエーション既定, 'none'=なし) > situ.defaultFace
+        step_face_raw = step.get("face") or "inherit"
+        step_face_forced = step_face_raw if step_face_raw != "inherit" else None
+        variation_faces = step.get("variationFaces") or {}
+
+        def resolve_face_tags(var_idx):
+            face_key = variation_faces.get(str(var_idx)) or step_face_forced or situ.get("defaultFace") or "none"
+            if face_key == "none":
+                return ""
             if face_key not in face_map:
-                raise HTTPException(400, f"表情 '{face_key}' が faces.json にありません (step {idx})")
-            face_tags = face_map[face_key]
+                raise HTTPException(400, f"表情 '{face_key}' が faces.json にありません (step {idx}, variation {var_idx + 1})")
+            return face_map[face_key]
 
         variations = situ.get("variations") or [""]
         var_mode = step.get("variationMode", "cycle")
@@ -281,12 +284,14 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
         nn = f"{idx:02d}"
         for i in range(count):
             if mode == "variation" and variation_index is not None:
-                variation = variations[variation_index % len(variations)]
+                var_idx = variation_index % len(variations)
             elif var_mode == "random":
                 import random
-                variation = random.choice(variations)
+                var_idx = random.randrange(len(variations))
             else:
-                variation = variations[i % len(variations)]
+                var_idx = i % len(variations)
+            variation = variations[var_idx]
+            face_tags = resolve_face_tags(var_idx)
             # useBreak=false (既定) は WebUI と同じ「ただの改行」区切り。
             # BREAK はCLIP系チャンク分割用で、Qwenエンコーダのモデルでは挙動が変わるため任意化
             blocks = [
