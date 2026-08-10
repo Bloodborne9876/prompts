@@ -215,9 +215,14 @@ def resolve_spectrum_script_name(api_url: str) -> str:
 
 
 def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
-                 step_index=None, variation_index=None, count_override=None):
+                 step_index=None, variation_index=None, count_override=None,
+                 tag_prompts=None, tag_negatives=None):
     """レシピ → ジョブ一覧 (PS版と同一の合成・seed・命名)
-    mode='variation': step_index の step を variation_index の1行だけで count_override 枚生成"""
+    mode='variation': step_index の step を variation_index の1行だけで count_override 枚生成
+    tag_prompts/tag_negatives: situations.json の tagPrompts/tagNegatives ({タグ名: 共通プロンプト})。
+    situ.tags[] に一致するタグがあれば、その共通プロンプトを base の前 (positive) / negativeExtra に合流 (negative) する"""
+    tag_prompts = tag_prompts or {}
+    tag_negatives = tag_negatives or {}
     char = next((c for c in characters if c["id"] == recipe.get("character")), None)
     if not char:
         raise HTTPException(400, f"キャラ '{recipe.get('character')}' が characters.json に見つかりません")
@@ -267,7 +272,10 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
         else:
             count = max(1, int(step.get("count", 1)))
 
-        neg_extra = situ.get("negativeExtra", "")
+        situ_tags = situ.get("tags", [])
+        tag_common = join_tags(*[tag_prompts.get(t, "") for t in situ_tags])
+        tag_neg_common = join_tags(*[tag_negatives.get(t, "") for t in situ_tags])
+        neg_extra = join_tags(situ.get("negativeExtra", ""), tag_neg_common)
         job_negative = f"{negative}, {neg_extra}" if neg_extra else negative
 
         nn = f"{idx:02d}"
@@ -284,7 +292,7 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
             blocks = [
                 settings.get("qualityHeader", ""),
                 join_tags(char.get("base", ""), outfit),
-                join_tags(face_tags, situ.get("base", ""), variation, settings.get("commonTail", "")),
+                join_tags(face_tags, tag_common, situ.get("base", ""), variation, settings.get("commonTail", "")),
             ]
             sep = "\nBREAK\n" if settings.get("useBreak") else "\n"
             prompt = sep.join(b for b in blocks if b.strip())
@@ -474,10 +482,12 @@ def api_generate(body: dict = Body(...)):
         mode = body.get("mode", "full")
         settings = load_settings()
         characters = read_json(DATA_DIR / "characters.json")["characters"]
-        situations = read_json(DATA_DIR / "situations.json")["situations"]
+        situ_data = read_json(DATA_DIR / "situations.json")
+        situations = situ_data["situations"]
         faces = read_json(DATA_DIR / "faces.json")["faces"]
         jobs = resolve_jobs(recipe, settings, characters, situations, faces, mode,
-                            body.get("stepIndex"), body.get("variationIndex"), body.get("count"))
+                            body.get("stepIndex"), body.get("variationIndex"), body.get("count"),
+                            situ_data.get("tagPrompts"), situ_data.get("tagNegatives"))
         from_step = int(body.get("from", 1))
         jobs = [j for j in jobs if j["step"] >= from_step]
         if not jobs:
@@ -595,9 +605,11 @@ def api_plan(body: dict = Body(...)):
         raise HTTPException(400, "recipe が必要です")
     settings = load_settings()
     characters = read_json(DATA_DIR / "characters.json")["characters"]
-    situations = read_json(DATA_DIR / "situations.json")["situations"]
+    situ_data = read_json(DATA_DIR / "situations.json")
+    situations = situ_data["situations"]
     faces = read_json(DATA_DIR / "faces.json")["faces"]
-    jobs = resolve_jobs(recipe, settings, characters, situations, faces, "full", None)
+    jobs = resolve_jobs(recipe, settings, characters, situations, faces, "full", None,
+                        tag_prompts=situ_data.get("tagPrompts"), tag_negatives=situ_data.get("tagNegatives"))
     lines = []
     for j in jobs:
         seed = j["seed"] if j["seed"] >= 0 else "random"

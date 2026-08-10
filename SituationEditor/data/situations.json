@@ -143,7 +143,9 @@
       ],
       "defaultOutfit": "normal",
       "defaultSize": "portrait_v",
-      "defaultFace": "haji_rand"
+      "defaultFace": "haji_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "panchira_back",
@@ -165,7 +167,9 @@
       ],
       "defaultOutfit": "normal",
       "defaultSize": "portrait_v",
-      "defaultFace": "haji_rand"
+      "defaultFace": "haji_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "crotch_tease",
@@ -203,7 +207,9 @@
       ],
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
-      "defaultFace": "haji_rand"
+      "defaultFace": "haji_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "zenkagami",
@@ -345,7 +351,7 @@
     {
       "id": "legs_open",
       "name": "足開き苦悶（ぶっかけ）",
-      "phase": "導入",
+      "phase": "終盤",
       "tags": [
         "tentacle4"
       ],
@@ -380,7 +386,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_renzoku",
@@ -441,7 +449,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "mesu_rand"
+      "defaultFace": "mesu_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_fellatio",
@@ -463,7 +473,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "mesu_rand"
+      "defaultFace": "mesu_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_tekoki",
@@ -483,7 +495,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "mesu_rand"
+      "defaultFace": "mesu_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_paizuri",
@@ -549,7 +563,9 @@
       ],
       "defaultOutfit": "torn",
       "defaultSize": "landscape",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_missionary",
@@ -558,16 +574,17 @@
       "tags": [
         "tentacle4"
       ],
-      "base": "lying, on back, restrained, from below, close-up pussy, motion lines, motion blur, large insertion, cross-section, ecstasy, heavy breathing, open mouth",
+      "base": "sound effects, ecstasy, trembling, trembling, ecstasy, heavy breathing, restrained,",
       "variations": [
-        "spread arms, (japanese sound effects:1.1), (trembling:1.2), tearing up, clenched teeth",
-        "spread arms, legs up, tearing up, (japanese sound effects, japanese speech bubble:1.2), (trembling, ecstasy, heavy breathing:1.3), cum in pussy",
-        "spread arms, legs up, tearing up, (heavy breathing, female orgasm, ecstasy, trembling:1.3), (japanese sound effects, japanese speech bubble:1.3), ahegao, (heart-shaped pupils, pink eyes:1.1), cum explosion, bukkake, cum on body, facial",
-        "(heavy breathing, female orgasm, ecstasy, trembling:1.3), cumdrip, spread pussy, (heart-shaped pupils, pink eyes:1.1), bukkake, cum on body, facial, looking at viewer"
+        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , pussy, ",
+        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , cum in pussy ,pussy, ",
+        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , cum in pussy , pussy, arched back, heart-shaped pupils, pink eyes,  cum explosion, bukkake, cum on body, facial"
       ],
       "defaultOutfit": "nude",
       "defaultSize": "landscape",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_kupa",
@@ -590,7 +607,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_milking",
@@ -609,7 +628,9 @@
       ],
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_onani",
@@ -632,7 +653,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "mesu_rand"
+      "defaultFace": "mesu_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "dildo",
@@ -685,7 +708,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "last_finish",
@@ -706,7 +731,9 @@
       ],
       "defaultOutfit": "nude",
       "defaultSize": "landscape",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "comic_style",
@@ -885,5 +912,17 @@
       "defaultSize": "portrait_v",
       "defaultFace": "none"
     }
-  ]
+  ],
+  "tagPrompts": {
+    "tentacle4": "in tentacles nest, uncensored,",
+    "tentacle5": "in tentacles nest, uncensored,",
+    "tentacle6": "in tentacles nest, uncensored,",
+    "illya_202506": "in tentacles nest, uncensored,"
+  },
+  "tagNegatives": {
+    "tentacle4": "1boy, censored, mosaic censoring,",
+    "tentacle5": "1boy, censored, mosaic censoring,",
+    "tentacle6": "1boy, censored, mosaic censoring,",
+    "illya_202506": "1boy,"
+  }
 }

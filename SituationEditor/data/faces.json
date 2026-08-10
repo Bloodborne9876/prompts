@@ -8,7 +8,7 @@
     {
       "id": "kuyashi",
       "name": "悔しがり",
-      "tags": "2-5$${frown, clenched teeth, looking away, tearing up}"
+      "tags": "{ frown | sobbing } , tearing up, {clenched teeth | open mouth } , { looking at viewer | looking away }"
     },
     {
       "id": "haji",

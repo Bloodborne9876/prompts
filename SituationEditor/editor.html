@@ -157,6 +157,18 @@
 
 <!-- ============ シチュエーション ============ -->
 <main id="tab-situations">
+  <div class="toolbar" style="margin-bottom:6px">
+    <button class="ghost" id="sTagPromptToggle" type="button">🏷 タグ共通プロンプト編集</button>
+  </div>
+  <div id="sTagPromptPanel" style="display:none;border:1px solid var(--bg3);border-radius:4px;padding:8px;margin-bottom:10px">
+    <div style="font-size:12px;color:var(--fg-dim);margin-bottom:6px">
+      タグを持つ全シチュエーションのプロンプトに自動で合流します（base の前に挿入 / ネガティブは追加ネガティブに合流）。空欄のタグは無視されます。
+    </div>
+    <div id="sTagPromptList"></div>
+    <div class="toolbar" style="margin-top:6px">
+      <button class="primary" id="sTagPromptSave">タグ共通プロンプトを保存</button>
+    </div>
+  </div>
   <div class="split">
     <div class="list-pane">
       <input type="text" id="sFilter" placeholder="検索（名前 / id / タグ）">
@@ -344,6 +356,7 @@
 'use strict';
 // ===== 状態 =====
 let settings = null, characters = [], situations = [], faces = [], styles = [];
+let tagPrompts = {}, tagNegatives = {};   // situations.json 付随: タグ共通の追加プロンプト/ネガティブ
 let recipes = {};            // name(拡張子なし) -> object
 let curRecipeName = null;
 let curSitu = null, curChar = null, selStepIdx = -1;
@@ -364,7 +377,7 @@ const api = {
 async function loadAll() {
   settings = await api.get('/api/data/settings');
   characters = (await api.get('/api/data/characters')).characters;
-  situations = (await api.get('/api/data/situations')).situations;
+  { const situData = await api.get('/api/data/situations'); situations = situData.situations; tagPrompts = situData.tagPrompts || {}; tagNegatives = situData.tagNegatives || {}; }
   faces = (await api.get('/api/data/faces')).faces;
   try { styles = (await api.get('/api/data/styles')).styles || []; } catch { styles = []; }
   recipes = await api.get('/api/recipes');
@@ -391,7 +404,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
       renderSituList(); refreshRecipeTab();
     } catch (e) { $('setHint').textContent = '再読込エラー: ' + e.message; }
   }
-  else if (b.dataset.tab === 'situations') { renderSituList(); if (curSitu) renderSituDetail(); }
+  else if (b.dataset.tab === 'situations') { renderSituList(); if (curSitu) renderSituDetail(); if ($('sTagPromptPanel').style.display !== 'none') renderTagPromptPanel(); }
   else if (b.dataset.tab === 'characters') { renderCharList(); if (curChar) renderCharDetail(); }
   else if (b.dataset.tab === 'faces') { renderFaceList(); if (curFace) renderFaceDetail(); }
   else if (b.dataset.tab === 'recipes') { refreshRecipeTab(); }
@@ -413,13 +426,17 @@ function faceOptions(selected, withInherit) {
 
 // ===== 共通ヘルパ =====
 const joinTags = (...parts) => parts.filter(p => p && p.trim()).join(', ');
+// situ.tags[] のうち tagPrompts に登録があるものを連結した共通プロンプトを返す (server.py resolve_jobs と同一仕様)
+function tagCommonPrompt(situ, dict) {
+  return joinTags(...(situ.tags || []).map(t => dict[t] || ''));
+}
 function composePrompt(char, outfitKey, situ, variation, faceTags) {
   const outfit = char ? (char.outfits[outfitKey] ?? '') : '(キャラ未選択)';
   const sep = settings.useBreak ? '\nBREAK\n' : '\n';   // server.py と同一仕様
   return [
     settings.qualityHeader,
     joinTags(char ? char.base : '(キャラ未選択)', outfit),
-    joinTags(faceTags || '', situ.base, variation, settings.commonTail)
+    joinTags(faceTags || '', tagCommonPrompt(situ, tagPrompts), situ.base, variation, settings.commonTail)
   ].filter(b => b && b.trim()).join(sep);
 }
 // step の表情を解決してタグ文字列を返す (server.py と同一仕様)
@@ -483,6 +500,42 @@ function renderSituList() {
 $('sFilter').oninput = renderSituList;
 $('sTagFilter').onchange = renderSituList;
 
+// ----- タグ共通プロンプト編集パネル -----
+function renderTagPromptPanel() {
+  const allTags = [...new Set(situations.flatMap(s => s.tags || []))].sort();
+  const box = $('sTagPromptList'); box.innerHTML = '';
+  if (!allTags.length) { box.textContent = '（タグが登録されたシチュエーションがありません）'; return; }
+  allTags.forEach(t => {
+    const n = situations.filter(s => (s.tags || []).includes(t)).length;
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.cssText = 'align-items:flex-end;margin-bottom:4px';
+    row.innerHTML = `
+      <div style="flex:0 0 160px"><label>${t}（${n}件）</label></div>
+      <div><label>共通プロンプト（positive）</label><input type="text" class="tagcomp" data-tag="${t}" data-kind="pos" value="${(tagPrompts[t] || '').replace(/"/g, '&quot;')}"></div>
+      <div><label>共通ネガティブ</label><input type="text" class="tagcomp" data-tag="${t}" data-kind="neg" value="${(tagNegatives[t] || '').replace(/"/g, '&quot;')}"></div>
+    `;
+    box.appendChild(row);
+  });
+  box.querySelectorAll('input[data-tag]').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const t = inp.dataset.tag, v = inp.value.trim();
+      if (inp.dataset.kind === 'pos') { if (v) tagPrompts[t] = v; else delete tagPrompts[t]; }
+      else { if (v) tagNegatives[t] = v; else delete tagNegatives[t]; }
+    });
+  });
+}
+$('sTagPromptToggle').onclick = () => {
+  const panel = $('sTagPromptPanel');
+  const show = panel.style.display === 'none';
+  panel.style.display = show ? '' : 'none';
+  if (show) renderTagPromptPanel();
+};
+$('sTagPromptSave').onclick = async () => {
+  saveSituForm();
+  if (await persistSituations()) status('タグ共通プロンプトを保存しました');
+};
+
 function renderSituDetail() {
   const s = curSitu; if (!s) return;
   $('sId').value = s.id; $('sName').value = s.name;
@@ -529,7 +582,7 @@ async function persistSituations() {
   const ids = situations.map(s => s.id);
   const dup = ids.find((v, i) => ids.indexOf(v) !== i);
   if (dup) { alert(`id が重複しています: ${dup}`); return false; }
-  await api.put('/api/data/situations', { situations });
+  await api.put('/api/data/situations', { situations, tagPrompts, tagNegatives });
   return true;
 }
 $('sSave').onclick = async () => {
@@ -1007,10 +1060,12 @@ function updatePreview() {
   const char = characters.find(c => c.id === r.character);
   if (!situ) { $('rPreview').textContent = '⚠ シチュエーションが見つかりません: ' + st.situation; return; }
   const v = situ.variations[0] || '';
-  const negExtra = situ.negativeExtra ? `, ${situ.negativeExtra}` : '';
+  const tagNegExtra = tagCommonPrompt(situ, tagNegatives);
+  const negAdd = joinTags(situ.negativeExtra || '', tagNegExtra);
+  const negExtra = negAdd ? `, ${negAdd}` : '';
   $('rPreview').textContent = composePrompt(char, st.outfit, situ, v, resolveFaceTags(st, situ))
     + (situ.notes ? `\n\n※ ${situ.notes}` : '')
-    + `\n\n--- negative (${r.negative}${situ.negativeExtra ? ' + 追加: ' + situ.negativeExtra : ''}) ---\n`
+    + `\n\n--- negative (${r.negative}${negAdd ? ' + 追加: ' + negAdd : ''}) ---\n`
     + (settings.negativePresets[r.negative] || r.negative) + negExtra;
 }
 

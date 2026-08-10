@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   プロンプト合成順:
-    qualityHeader   <char.base>, <outfit>   <situation.base>, <variation>, <commonTail>
+    qualityHeader   <char.base>, <outfit>   <faceTags>, <tagPrompts[situ.tags]>, <situation.base>, <variation>, <commonTail>
+  tagPrompts/tagNegatives (situations.json) は situ.tags[] に一致するタグの共通プロンプト/ネガティブを自動合流する。
   Dynamic Prompts 拡張がサーバ側で {a|b} / __wildcard__ を毎回展開する。
   生成PNGには API レスポンスの infotext を parameters チャンクとして埋め込むため、
   WebUI の PNG Info および Export\extract_prompts.py と互換。
@@ -40,7 +41,10 @@ function Read-Json([string]$p) { Get-Content $p -Raw -Encoding utf8 | ConvertFro
 
 $settings   = Read-Json (Join-Path $DataDir 'settings.json')
 $characters = (Read-Json (Join-Path $DataDir 'characters.json')).characters
-$situations = (Read-Json (Join-Path $DataDir 'situations.json')).situations
+$situDoc    = Read-Json (Join-Path $DataDir 'situations.json')
+$situations = $situDoc.situations
+$tagPrompts   = if ($situDoc.tagPrompts)   { $situDoc.tagPrompts }   else { [pscustomobject]@{} }
+$tagNegatives = if ($situDoc.tagNegatives) { $situDoc.tagNegatives } else { [pscustomobject]@{} }
 $recipeDoc  = Read-Json $Recipe
 
 $char = $characters | Where-Object id -eq $recipeDoc.character
@@ -88,6 +92,13 @@ $spectrumArgs = @{
 
 function Join-Tags { ($args | Where-Object { $_ -and $_.Trim() }) -join ', ' }
 
+# situ.tags[] のうち tagPrompts/tagNegatives (situations.json) に登録があるものを連結。server.py resolve_jobs と同一仕様
+function Get-TagCommon($situ, $dict) {
+    if (-not $situ.tags) { return '' }
+    $vals = foreach ($t in $situ.tags) { $v = $dict.$t; if ($v) { $v } }
+    Join-Tags @vals
+}
+
 # ---------- プロンプト組み立て ----------
 $jobs = [System.Collections.Generic.List[object]]::new()
 $stepIndex = 0
@@ -124,12 +135,14 @@ foreach ($step in $recipeDoc.steps) {
 
         # useBreak=false (既定) は WebUI と同じ改行区切り (server.py と同一仕様)
         $sep = if ($settings.useBreak) { "`nBREAK`n" } else { "`n" }
+        $tagCommon = Get-TagCommon $situ $tagPrompts
         $prompt = (@(
-            $settings.qualityHeader,(Join-Tags $char.base $outfit),(Join-Tags $faceTags $situ.base $variation $settings.commonTail)
+            $settings.qualityHeader,(Join-Tags $char.base $outfit),(Join-Tags $faceTags $tagCommon $situ.base $variation $settings.commonTail)
         ) | Where-Object { $_ -and $_.Trim() }) -join $sep
 
-        # シチュエーション固有の追加ネガティブ (例: 騎乗位の 1boy, penis)
-        $jobNegative = if ($situ.negativeExtra) { "$negative, $($situ.negativeExtra)" } else { $negative }
+        # シチュエーション固有の追加ネガティブ (例: 騎乗位の 1boy, penis) + タグ共通ネガティブ
+        $negExtra = Join-Tags $situ.negativeExtra (Get-TagCommon $situ $tagNegatives)
+        $jobNegative = if ($negExtra) { "$negative, $negExtra" } else { $negative }
 
         # シード解決: step上書き > レシピ一括。increment は step指定なら行内+i、一括なら通し番号
         $stepOwn  = [bool]($step.seedMode -and $step.seedMode -ne 'inherit')
