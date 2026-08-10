@@ -135,6 +135,10 @@
   </table>
   <div class="toolbar" style="margin-top:8px">
     <button class="ghost" id="stepAdd">＋ step 追加</button>
+    <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+    <select id="stepTagFilter" style="min-width:180px"><option value="">タグから一括生成…</option></select>
+    <button class="danger" id="stepTagApply" title="既存の step を全て削除し、選択タグを持つ全シチュエーションをフェーズ順（導入→…→アフター）で置き換えます">🏷 反映</button>
+    <span class="hint" id="stepTagHint"></span>
     <span class="hint">行をドラッグで並び替え（並び順 = ストーリー進行 = カテゴリ連番）</span>
   </div>
   <label>プロンプトプレビュー（選択中 step の先頭 variation で合成）</label>
@@ -144,6 +148,7 @@
     <button class="ghost" id="testClear" style="padding:2px 10px">表示クリア</button>
   </div>
   <div id="testStatus" class="hint" style="margin:4px 0"></div>
+  <div id="rQueue" style="margin:4px 0;max-width:700px"></div>
   <div style="height:6px;background:var(--bg3);border-radius:3px;overflow:hidden;margin:4px 0;max-width:700px">
     <div id="genBar" style="height:100%;width:0%;background:var(--accent);transition:width .4s"></div>
   </div>
@@ -467,6 +472,13 @@ function renderSituList() {
   $('sFace').innerHTML = faceOptions(null, false);
   $('sSize').innerHTML = Object.keys(settings.sizes).map(k => `<option>${k}</option>`).join('');
   $('sPhase').innerHTML = PHASES.map(p => `<option>${p}</option>`).join('');
+  // 上記 innerHTML 再構築で選択状態が失われるため、curSitu の値で復元する
+  if (curSitu) {
+    $('sOutfit').value = curSitu.defaultOutfit || 'normal';
+    $('sFace').value = curSitu.defaultFace || 'none';
+    $('sSize').value = curSitu.defaultSize || 'portrait';
+    $('sPhase').value = phaseOf(curSitu);
+  }
 }
 $('sFilter').oninput = renderSituList;
 $('sTagFilter').onchange = renderSituList;
@@ -699,6 +711,7 @@ $('cOutfitAdd').onclick = () => {
 function initRecipeTab() {
   $('rNeg').innerHTML = Object.keys(settings.negativePresets).map(k => `<option>${k}</option>`).join('');
   refreshRecipeSelect();
+  refreshStepTagFilter();
   const names = Object.keys(recipes);
   if (names.length) selectRecipe(names[0]); else newRecipe();
 }
@@ -712,8 +725,48 @@ function refreshRecipeTab() {
   const negVal = $('rNeg').value;
   $('rNeg').innerHTML = Object.keys(settings.negativePresets).map(k => `<option>${k}</option>`).join('');
   if (Object.keys(settings.negativePresets).includes(negVal)) $('rNeg').value = negVal;
+  refreshStepTagFilter();
   renderSteps();
 }
+// タグから一括生成: 選択タグを持つシチュエーションをフェーズ順（PHASES順）で並べ、
+// 既存の step を全て置き換える。シチュエーションタブの sTagFilter と同じタグ集合を使う。
+function refreshStepTagFilter() {
+  const sel = $('stepTagFilter');
+  const prev = sel.value;
+  const allTags = [...new Set(situations.flatMap(s => s.tags || []))].sort();
+  sel.innerHTML = '<option value="">タグから一括生成…</option>' + allTags.map(t => `<option value="${t}">${t}</option>`).join('');
+  sel.value = allTags.includes(prev) ? prev : '';
+  updateStepTagHint();
+}
+function updateStepTagHint() {
+  const tag = $('stepTagFilter').value;
+  if (!tag) { $('stepTagHint').textContent = ''; return; }
+  const n = situations.filter(s => (s.tags || []).includes(tag)).length;
+  $('stepTagHint').textContent = n ? `${n}件ヒット（フェーズ順で反映）` : '該当するシチュエーションがありません';
+}
+$('stepTagFilter').onchange = updateStepTagHint;
+$('stepTagApply').onclick = () => {
+  const r = recipes[curRecipeName]; if (!r) return;
+  const tag = $('stepTagFilter').value;
+  if (!tag) { alert('タグを選択してください'); return; }
+  const matched = situations
+    .filter(s => (s.tags || []).includes(tag))
+    .sort((a, b) => PHASES.indexOf(phaseOf(a)) - PHASES.indexOf(phaseOf(b)));
+  if (!matched.length) { alert(`タグ「${tag}」を持つシチュエーションが見つかりません`); return; }
+  const phaseSummary = [...new Set(matched.map(phaseOf))].join('→');
+  const msg = `既存の step（${r.steps.length}件）を削除し、タグ「${tag}」のシチュエーション ${matched.length}件（${phaseSummary}）で置き換えます。よろしいですか？`;
+  if (!confirm(msg)) return;
+  r.steps = matched.map(s => ({
+    situation: s.id,
+    outfit: s.defaultOutfit || 'normal',
+    count: (s.variations && s.variations.length) || 10,
+    size: s.defaultSize || 'portrait_v',
+    variationMode: 'cycle'
+  }));
+  expandedSteps.clear(); selStepIdx = -1;
+  renderSteps();
+  status(`タグ「${tag}」から ${matched.length} step を反映しました`);
+};
 function selectRecipe(name) {
   curRecipeName = name; selStepIdx = -1;
   const r = recipes[name];
@@ -964,12 +1017,50 @@ function updatePreview() {
 // ============================================================
 // テスト生成（API直接呼び出し → 画面内に表示）
 // ============================================================
-function showLightbox(src) {
+// src: 単一URL文字列、または URL配列。list指定時は startIndex から開始し、
+// ◀/▶ボタン・矢印キー・画像の左右クリックで前後の画像に移動できる。
+function showLightbox(src, startIndex) {
+  const list = Array.isArray(src) ? src : [src];
+  let index = ((startIndex || 0) % list.length + list.length) % list.length;
+
   const ov = document.createElement('div');
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:100;display:flex;align-items:center;justify-content:center;cursor:zoom-out';
   const im = document.createElement('img');
-  im.src = src; im.style.cssText = 'max-width:95vw;max-height:95vh;border-radius:6px';
-  ov.appendChild(im); ov.onclick = () => ov.remove();
+  im.style.cssText = 'max-width:95vw;max-height:95vh;border-radius:6px;user-select:none';
+  im.draggable = false;
+  const update = () => { im.src = list[index]; };
+  update();
+  ov.appendChild(im);
+
+  const close = () => { document.removeEventListener('keydown', onKey); ov.remove(); };
+  const go = dir => { index = (index + dir + list.length) % list.length; update(); };
+
+  if (list.length > 1) {
+    im.style.cursor = 'pointer';
+    im.title = '左右クリックで前後の画像へ';
+    im.onclick = e => {
+      e.stopPropagation();
+      const rect = im.getBoundingClientRect();
+      go((e.clientX - rect.left) < rect.width / 2 ? -1 : 1);
+    };
+    const navBtn = (dir, symbol) => {
+      const b = document.createElement('button');
+      b.textContent = symbol;
+      b.style.cssText = `position:fixed;top:50%;${dir < 0 ? 'left' : 'right'}:18px;transform:translateY(-50%);` +
+        'background:rgba(0,0,0,.55);color:#fff;border:none;border-radius:50%;width:44px;height:44px;font-size:20px;cursor:pointer;z-index:101';
+      b.onclick = e => { e.stopPropagation(); go(dir); };
+      return b;
+    };
+    ov.append(navBtn(-1, '◀'), navBtn(1, '▶'));
+  }
+
+  const onKey = e => {
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft' && list.length > 1) go(-1);
+    else if (e.key === 'ArrowRight' && list.length > 1) go(1);
+  };
+  document.addEventListener('keydown', onKey);
+  ov.onclick = e => { if (e.target === ov) close(); };
   document.body.appendChild(ov);
 }
 
@@ -1030,8 +1121,9 @@ const HELP = {
       <li><b>📄 DryRun</b>: 全プロンプト＋シードをプレビュー表示（生成しない）</li>
       <li><b>🔍 API生データ</b>: 直近にWebUIへ送った生リクエストJSON</li>
       <li><b>▶ 本生成</b>: 保存して全 step 生成</li>
-      <li><b>⏩ 再開</b>: 既存ファイルをスキップして続行 / <b>⏹ 停止</b></li>
+      <li><b>⏩ 再開</b>: 既存ファイルをスキップして続行 / <b>⏹ 停止</b>（実行中の中断＋待機中キュー全破棄）</li>
     </ul>
+    <p class="hint">🧪/▶/⏩ などの生成系ボタンは生成中でも続けて押せます。実行中は待機キューに積まれ、上から順に消化されます（フリータブと共通のキュー。サーバー再起動で消えます）。</p>
     <p class="hint">出力ファイル名は <code>YYYYMMDD_HHMMSS_シード値_ハッシュ8桁.png</code> に統一されています。</p>`,
 
   free: `<h2>フリータブ</h2>
@@ -1053,7 +1145,7 @@ const HELP = {
     <ul>
       <li><b>フォルダ▼ / 日付</b>: 表示する作品フォルダと更新日で絞り込み（既定は当日）。「全日付」で解除</li>
       <li><b>検索</b>: ファイル名で絞り込み</li>
-      <li>サムネイルクリック: 拡大表示</li>
+      <li>サムネイルクリック: 拡大表示（◀/▶ボタン・矢印キー・画像の左右クリックで前後の画像に移動）</li>
     </ul>
     <h3>カードのボタン</h3>
     <ul>
@@ -1185,7 +1277,11 @@ function addResultCard(img, anchor, mode) {
   const im = document.createElement('img');
   im.src = bustUrl; im.loading = 'lazy';
   im.style.cssText = 'width:100%;border-radius:4px;cursor:zoom-in;display:block';
-  im.onclick = () => showLightbox(bustUrl);
+  im.onclick = () => {
+    const container = $(mode === 'free' ? 'frResults' : 'testResults');
+    const imgs = Array.from(container.querySelectorAll('img'));
+    showLightbox(imgs.map(x => x.src), imgs.indexOf(im));
+  };
 
   // オーバーレイボタン群（右上: 🔍、右上-2: 🌱）
   const btnBase = 'position:absolute;background:rgba(0,0,0,.65);border:none;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:14px;line-height:1';
@@ -1261,11 +1357,14 @@ async function pollProgress() {
       const p = await api.get('/api/progress');
       $('genBar').style.width = p.total ? (100 * p.done / p.total) + '%' : '0%';
       while (shown < p.images.length) addResultCard(p.images[shown++], anchor, 'recipe');
+      renderFrQueue(p, 'rQueue');
       if (p.running) {
-        $('testStatus').textContent = `生成中 ${p.done}/${p.total}: ${p.current}${fmtEta(p.eta_sec)}（${p.title} / ${p.mode}）`;
+        const wait = (p.queue || []).length;
+        $('testStatus').textContent = `生成中 ${p.done}/${p.total}${wait ? `（待機 ${wait} 件）` : ''}: ${p.current}${fmtEta(p.eta_sec)}（${p.title} / ${p.mode}）`;
       } else {
         $('testStatus').textContent = p.error
           ? `エラー: ${p.error}`
+          : p.stopped ? `停止しました（${p.done}/${p.total} 枚で中断、キューは破棄）`
           : (p.total ? `完了: ${p.done}/${p.total} 枚（output\\${p.title}${p.toTest ? '\\_test' : ''} に保存済み）` : '');
         break;
       }
@@ -1284,7 +1383,8 @@ async function startGeneration(body, confirmMsg) {
   if (!characters.some(c => c.id === r.character)) { alert(`キャラ id「${r.character}」が見つかりません`); return; }
   if (confirmMsg && !confirm(confirmMsg)) return;
   try {
-    await api.post('/api/generate', { recipe: r, ...body });
+    const res = await api.post('/api/generate', { recipe: r, ...body });
+    $('testStatus').textContent = `キューに追加しました（待機 ${res.queued} 件 / 合計 ${res.total} 枚）`;
     pollProgress();
   } catch (e) {
     $('testStatus').textContent = `エラー: ${e.message}`;
@@ -1522,9 +1622,9 @@ $('frStyleDel').onclick = async () => {
   status('スタイルを削除しました');
 };
 
-// 実行中1件 + 待機中キューの一覧を描画
-function renderFrQueue(p) {
-  const box = $('frQueue');
+// 実行中1件 + 待機中キューの一覧を描画（レシピタブ/フリータブ共通。boxId で表示先を切り替え）
+function renderFrQueue(p, boxId = 'frQueue') {
+  const box = $(boxId);
   box.innerHTML = '';
   const row = (text, opts = {}) => {
     const d = document.createElement('div');
@@ -1964,7 +2064,10 @@ function renderGallery() {
     const im = document.createElement('img');
     im.src = bustUrl; im.loading = 'lazy';
     im.style.cssText = 'width:100%;border-radius:4px;cursor:zoom-in;display:block';
-    im.onclick = () => showLightbox(bustUrl);
+    im.onclick = () => {
+      const imgs = Array.from(grid.querySelectorAll('img'));
+      showLightbox(imgs.map(x => x.src), imgs.indexOf(im));
+    };
 
     // チェックボックス（左上）
     const cb = document.createElement('input');

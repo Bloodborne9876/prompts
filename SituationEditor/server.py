@@ -180,15 +180,15 @@ def delete_recipe(name: str):
 JOB = {
     "running": False, "mode": "", "title": "", "done": 0, "total": 0,
     "current": "", "eta_sec": None, "error": "", "images": [], "stop": False, "toTest": False,
-    # フリータブのキュー: queue=待機中の表示用メタ、label=実行中の項目名
+    # queue=待機中の表示用メタ、label=実行中の項目名（レシピ/フリー共通のキュー）
     "queue": [], "label": "", "stopped": False,
 }
 JOB_LOCK = threading.Lock()
 
-# フリータブの実行待ちキュー (メモリのみ。サーバー再起動で消える)
-# 各要素: {"id", "label", "recipe", "settings", "jobs"}
-FREE_QUEUE = []
-FREE_SEQ = 0
+# レシピ・フリー共通の実行待ちキュー (メモリのみ。サーバー再起動で消える)
+# 各要素: {"id", "label", "recipe", "settings", "jobs", "mode", "resume", "to_test"}
+GEN_QUEUE = []
+GEN_SEQ = 0
 
 # 直近にAPIへ送った生リクエスト (デバッグ用)。全リクエストは output\<title>\api_log.jsonl にも残す
 LAST_REQUEST = {"time": None, "file": "", "payload": None, "infotext": ""}
@@ -459,11 +459,15 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
             JOB["running"] = False
 
 
+MODE_LABEL = {"full": "本番生成", "step": "step テスト", "test": "テスト", "variation": "variation"}
+
+
 @app.post("/api/generate")
 def api_generate(body: dict = Body(...)):
     with JOB_LOCK:
-        if JOB["running"]:
-            raise HTTPException(409, "生成ジョブが実行中です")
+        # 実行中でも積める（下の queue_worker が順に消化する）。停止処理中だけは弾く
+        if JOB["running"] and JOB["stop"]:
+            raise HTTPException(409, "停止処理中です。少し待ってからもう一度追加してください")
         recipe = body.get("recipe")
         if not isinstance(recipe, dict):
             raise HTTPException(400, "recipe (レシピ本体) が必要です")
@@ -480,15 +484,26 @@ def api_generate(body: dict = Body(...)):
             raise HTTPException(400, "対象ジョブがありません")
         # 出力先: 既定は test/step は _test、それ以外は本番。body.toTest があれば明示優先
         to_test = bool(body["toTest"]) if "toTest" in body else (mode in ("test", "step"))
-        JOB.update(running=True, mode=mode, title=recipe.get("title", ""), done=0,
-                   total=len(jobs), current="", eta_sec=None, error="", images=[],
-                   stop=False, stopped=False, toTest=to_test, queue=[], label="")
-        threading.Thread(
-            target=run_generation,
-            args=(recipe, settings, jobs, mode, bool(body.get("resume")), to_test),
-            daemon=True,
-        ).start()
-        return {"ok": True, "total": len(jobs)}
+        title = recipe.get("title", "")
+        label = f"{title or '(無題)'} / {MODE_LABEL.get(mode, mode)}"
+
+        global GEN_SEQ
+        GEN_SEQ += 1
+        entry = {"id": GEN_SEQ, "label": label, "recipe": recipe, "settings": settings,
+                 "jobs": jobs, "mode": mode, "resume": bool(body.get("resume")), "to_test": to_test}
+
+        start_worker = not JOB["running"]
+        if start_worker:
+            # アイドルからの開始。ここで進捗をリセットしワーカーを起動する
+            JOB.update(running=True, mode=mode, title=title, done=0, total=0,
+                       current="", eta_sec=None, error="", images=[],
+                       stop=False, stopped=False, toTest=to_test, queue=[], label="")
+        GEN_QUEUE.append(entry)
+        JOB["queue"].append({"id": entry["id"], "label": label, "count": len(jobs)})
+        JOB["total"] += len(jobs)
+        if start_worker:
+            threading.Thread(target=queue_worker, daemon=True).start()
+        return {"ok": True, "id": entry["id"], "queued": len(JOB["queue"]), "total": JOB["total"]}
 
 
 @app.get("/api/progress")
@@ -502,7 +517,7 @@ def api_stop():
     JOB["stopped"] = True
     # 全停止: 待機中のキューも破棄する (個別取り消しは DELETE /api/queue/{id})
     with JOB_LOCK:
-        FREE_QUEUE.clear()
+        GEN_QUEUE.clear()
         JOB["queue"] = []
     # フラグだけでは実行中の1枚が終わるまで止まらないので WebUI 側の生成も中断させる
     try:
@@ -595,10 +610,8 @@ def api_plan(body: dict = Body(...)):
 @app.post("/api/generate-free")
 def api_generate_free(body: dict = Body(...)):
     with JOB_LOCK:
-        # フリー同士はキューに積む。レシピ生成中のときだけ従来どおり拒否する
-        if JOB["running"] and JOB["mode"] != "free":
-            raise HTTPException(409, "レシピの生成ジョブが実行中です")
-        # 停止要求後〜ワーカー終了までの間に積むと破棄されてしまうので待ってもらう
+        # レシピ側と共通のキューに積む。停止要求後〜ワーカー終了までの間に積むと
+        # 破棄されてしまうのでその間だけは待ってもらう
         if JOB["running"] and JOB["stop"]:
             raise HTTPException(409, "停止処理中です。少し待ってからもう一度追加してください")
         prompt = (body.get("prompt") or "").strip()
@@ -637,54 +650,57 @@ def api_generate_free(body: dict = Body(...)):
             "hiresFix": bool(body.get("hiresFix", False)),
         }
 
-        global FREE_SEQ
-        FREE_SEQ += 1
+        global GEN_SEQ
+        GEN_SEQ += 1
         head = prompt.replace("\n", " ")[:40]
         seed_txt = str(seed_val) if seed_val >= 0 else "random"
         label = f"{head} [{size_key} x{count} seed={seed_txt}]"
-        entry = {"id": FREE_SEQ, "label": label, "recipe": recipe,
-                 "settings": settings, "jobs": jobs}
+        entry = {"id": GEN_SEQ, "label": label, "recipe": recipe,
+                 "settings": settings, "jobs": jobs, "mode": "free", "resume": False, "to_test": False}
 
         if not JOB["running"]:
             # アイドルからの開始。ここで進捗をリセットしワーカーを起動する
             JOB.update(running=True, mode="free", title="_free", done=0, total=0,
                        current="", label="", eta_sec=None, error="", images=[],
                        stop=False, stopped=False, toTest=False, queue=[])
-            FREE_QUEUE.append(entry)
+            GEN_QUEUE.append(entry)
             JOB["queue"].append({"id": entry["id"], "label": label, "count": len(jobs)})
             JOB["total"] += len(jobs)
-            threading.Thread(target=free_queue_worker, daemon=True).start()
+            threading.Thread(target=queue_worker, daemon=True).start()
         else:
-            FREE_QUEUE.append(entry)
+            GEN_QUEUE.append(entry)
             JOB["queue"].append({"id": entry["id"], "label": label, "count": len(jobs)})
             JOB["total"] += len(jobs)
         return {"ok": True, "id": entry["id"], "queued": len(JOB["queue"]),
                 "total": JOB["total"]}
 
 
-def free_queue_worker():
-    """FREE_QUEUE を先頭から順に消化する。JOB["running"] の管理はこちらが持つ"""
+def queue_worker():
+    """GEN_QUEUE を先頭から順に消化する（レシピ/フリー共通）。JOB["running"] の管理はこちらが持つ"""
     while True:
         with JOB_LOCK:
-            if JOB["stop"] or not FREE_QUEUE:
-                FREE_QUEUE.clear()
+            if JOB["stop"] or not GEN_QUEUE:
+                GEN_QUEUE.clear()
                 JOB.update(running=False, current="", label="", eta_sec=None, queue=[])
                 return
-            entry = FREE_QUEUE.pop(0)
+            entry = GEN_QUEUE.pop(0)
             JOB["queue"] = [q for q in JOB["queue"] if q["id"] != entry["id"]]
             JOB["label"] = entry["label"]
+            JOB["mode"] = entry["mode"]
+            JOB["title"] = entry["recipe"].get("title", "")
+            JOB["toTest"] = entry["to_test"]
         run_generation(entry["recipe"], entry["settings"], entry["jobs"],
-                       "free", False, finalize=False)
+                       entry["mode"], entry["resume"], entry["to_test"], finalize=False)
 
 
 @app.delete("/api/queue/{item_id}")
 def api_queue_delete(item_id: int):
     """待機中のキュー項目を1件取り消す (実行中の項目は対象外)"""
     with JOB_LOCK:
-        hit = next((e for e in FREE_QUEUE if e["id"] == item_id), None)
+        hit = next((e for e in GEN_QUEUE if e["id"] == item_id), None)
         if not hit:
             return {"ok": False}
-        FREE_QUEUE.remove(hit)
+        GEN_QUEUE.remove(hit)
         JOB["queue"] = [q for q in JOB["queue"] if q["id"] != item_id]
         JOB["total"] = max(JOB["done"], JOB["total"] - len(hit["jobs"]))
         return {"ok": True, "queued": len(JOB["queue"]), "total": JOB["total"]}
