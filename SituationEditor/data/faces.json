@@ -11,6 +11,11 @@
       "tags": "{ frown | sobbing } , tearing up, {clenched teeth | open mouth } , { looking at viewer | looking away }"
     },
     {
+      "id": "kuyashi_ecstasy",
+      "name": "悔しがり (快感)",
+      "tags": "{ frown | sobbing } , tearing up, {clenched teeth | open mouth } , { looking at viewer | looking away } , ecstasy, trembling, heavy breathing,"
+    },
+    {
       "id": "haji",
       "name": "恥じらい",
       "tags": "2-5$${embarrassed, blush, nose blush, looking away}"

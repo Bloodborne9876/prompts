@@ -1,6 +1,29 @@
 {
   "characters": [
     {
+      "id": "ruruka",
+      "name": "森亜るるか",
+      "series": "名探偵プリキュア",
+      "base": "1girl, solo, <lora:cure_arcana_shadow_moria_luluka_anima_v1:0.8> moria luluka, meitantei precure!, silver hair, long hair, shiny hair, hair between eyes, hair intakes, sidelocks, antenna hair, crossed bangs, purple eyes, eyebrows visible through hair, thick eyebrows, eyelashes, hair bow, black bow, bow hairband , small breasts,",
+      "outfits": {
+        "normal": "casual, black capelet, cross necklace, white shirt, long sleeves, collared dress, frills, double-breasted, black skirt, pleated skirt, grey pantyhose",
+        "nude": "completely nude"
+      }
+    },
+    {
+      "id": "loli",
+      "name": "ロリ女",
+      "series": "オリジナル",
+      "base": "1girl, solo, loli, flat chest, black hair, red eyes,",
+      "outfits": {
+        "normal": "short twintails, denim skirt, pencil skirt, white camisole,",
+        "torn": "torn clothes",
+        "underwear": "white bra, white panties",
+        "nude": "completely nude",
+        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves"
+      }
+    },
+    {
       "id": "alisa",
       "name": "アーリャさん",
       "series": "アーリャさん",
@@ -2963,7 +2986,7 @@
       "id": "mejiro_ardan",
       "name": "mejiro ardan",
       "series": "umamusume",
-      "base": "1girl, solo, mejiro ardan \\(umamusume\\), horse tail, horse ears, animal ears, blue eyes, horse girl, very long hair, purple eyes, tail, long hair, bangs, blue hair, grey hair, crown braid, light blue hair, braid, medium breasts",
+      "base": "1girl, solo, mejiro ardan \\(umamusume\\), horse tail, horse ears, animal ears, blue eyes, horse girl, very long hair, purple eyes, tail, long hair, bangs, blue hair, grey hair, crown braid, light blue hair, braid, large breasts",
       "outfits": {
         "normal": "ear ornament, black gloves, white gloves, asymmetrical gloves, mismatched gloves, detached sleeves, puffy sleeves, short sleeves, long sleeves, asymmetrical sleeves, uneven sleeves, ribbon, bare shoulders, off-shoulder dress, black dress, frilled dress, center frills, knee boots, asymmetrical footwear, mismatched footwear",
         "torn": "(torn clothes:1.2)",
@@ -2972,10 +2995,11 @@
         "seifuku": "school uniform, shirt, bow, sailor collar, skirt, purple shirt, bowtie, short sleeves, pleated skirt, puffy sleeves, puffy short sleeves, sailor shirt, long sleeves, summer uniform, thighhighs, white skirt, purple bow, hat",
         "seifuku_torn": "school uniform, shirt, bow, sailor collar, skirt, purple shirt, bowtie, short sleeves, pleated skirt, puffy sleeves, puffy short sleeves, sailor shirt, long sleeves, summer uniform, thighhighs, white skirt, purple bow, hat, (torn clothes:1.2)",
         "race": "ear ornament, black gloves, white gloves, asymmetrical gloves, mismatched gloves, detached sleeves, puffy sleeves, short sleeves, long sleeves, asymmetrical sleeves, uneven sleeves, ribbon, bare shoulders, off-shoulder dress, black dress, frilled dress, center frills, knee boots, asymmetrical footwear, mismatched footwear",
-        "casual": "jewelry, necklace, long sleeves, white shirt, belt, necklace, blue skirt, long skirt, floral print, socks",
+        "casual": "jewelry, necklace, long sleeves, white shirt, belt, necklace, blue skirt, long skirt, floral print",
         "flowers_of_prayer_dance_in_the_night_breeze": "bare shoulders, cleavage, dress, white dress, official alternate costume, thighhighs, blue thighhighs, strapless dress, ear ribbon",
         "neige_emeraude": "gloves, jacket, black gloves, shirt, white jacket, long sleeves, official alternate costume, boots, collared shirt, white shirt, dress, vest, sleeveless dress, thigh boots, bow",
-        "ssr_speed": "official alternate costume, ear ornament, choker, detached sleeves, wrist cuffs, off-shoulder dress, white dress, strapless dress, bare shoulders, collarbone, blue thighhighs"
+        "ssr_speed": "official alternate costume, ear ornament, choker, detached sleeves, wrist cuffs, off-shoulder dress, white dress, strapless dress, bare shoulders, collarbone, blue thighhighs",
+        "casual_open": "jewelry, necklace, long sleeves, white shirt, belt, necklace, blue skirt, long skirt, floral print, open clothes, white bra , nipples,"
       }
     },
     {

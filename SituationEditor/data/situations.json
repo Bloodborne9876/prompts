@@ -421,7 +421,8 @@
       "notes": "base に表情・絶頂・ぶっかけが全部入り。variation は構図のみなので量産向き",
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_otoshi",
@@ -520,7 +521,8 @@
       "notes": "連続.md には <lora:kougo paizuri_noobai_V1.0:1> 使用版あり。効きが悪ければ variation に追記",
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
-      "defaultFace": "fera_smile_rand"
+      "defaultFace": "fera_smile_rand",
+      "negativeExtra": ""
     },
     {
       "id": "mesu_kijoui",
@@ -574,11 +576,11 @@
       "tags": [
         "tentacle4"
       ],
-      "base": "sound effects, ecstasy, trembling, trembling, ecstasy, heavy breathing, restrained,",
+      "base": "restrained,",
       "variations": [
-        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , pussy, ",
-        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , cum in pussy ,pussy, ",
-        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , cum in pussy , pussy, arched back, heart-shaped pupils, pink eyes,  cum explosion, bukkake, cum on body, facial"
+        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, insertion , sound effects,",
+        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , cum in pussy ,insertion , sound effects, ",
+        "spread arms, spread legs,  legs up, tentacles sex , insertion , motion lines, suspended in air , cum in pussy , pussy, ecstasy, trembling, female ejaculation, arched back, heart-shaped pupils, pink eyes,  cum explosion, bukkake, cum on body, facial, sound effects,"
       ],
       "defaultOutfit": "nude",
       "defaultSize": "landscape",
@@ -595,15 +597,12 @@
         "tentacle5",
         "連続"
       ],
-      "base": "(pink eyes, heart-shaped pupils:1.1), heavy breathing, open mouth, looking at viewer, (pussy juice:1.2)",
+      "base": "in tentacles nest ,",
       "variations": [
-        "from behind, ass, spread pussy, half-closed eyes, close-up pussy, light smile, drooling",
-        "tentacles sex, spread pussy, half-closed eyes, from below, m legs, light smile, cervix, cum in pussy, bukkake",
-        "m legs, legs up, pussy juice, spread pussy, (ecstasy:1.3), (japanese speech bubble:1.2)",
-        "m legs, legs up, pussy juice, spread pussy, cervix, (ecstasy:1.3), (japanese speech bubble:1.2)",
-        "female masturbation, grabbing own breast, (ecstasy:1.3), pussy, cum drip, (japanese speech bubble:1.2)",
-        "from below, { spread legs | m legs, sitting | from behind, ass }, spread pussy, tweak own nipple, trembling",
-        "spread pussy, close-up pussy, cervix, female ejaculation, arched back, half-closed eyes, (ecstasy, female orgasm:1.1), (speech bubble:1.1)"
+        "m legs, legs up, pussy juice, spread pussy,",
+        "m legs, legs up, pussy juice, spread pussy,",
+        "female masturbation, grabbing own breast, pussy, cum drip,",
+        "female ejaculation,"
       ],
       "defaultOutfit": "nude",
       "defaultSize": "portrait_v",
@@ -618,13 +617,13 @@
       "tags": [
         "tentacle4"
       ],
-      "base": "(empty eyes:1.1), pink eyes, heart-shaped pupils, spread arms, restrained, heavy breathing, open mouth, drooling, trembling, open clothes, (japanese sound effects:1.2)",
+      "base": "restrained,",
       "variations": [
-        "portrait, tentacles breast sucking, (ecstasy, orgasm:1.1), close-up breasts",
-        "portrait, (milking breasts:1.2), (ecstasy, orgasm:1.3), close-up breasts",
-        "portrait, (milking breasts:1.2), (ecstasy, orgasm:1.3), close-up breasts, oral, from side, irrumatio, tongue out",
-        "portrait, (milking breasts:1.2), (ecstasy, orgasm:1.3), close-up breasts, oral, from side, irrumatio, tongue out, cum in mouth, deepthroat",
-        "portrait, (milking breasts:1.2), (ecstasy, orgasm:1.3), close-up breasts, oral, from side, cum on tongue, tongue out, bukkake, facial"
+        "portrait, (close-up breasts:1.1), tentacles breast sucking, close-up breasts",
+        "portrait, (close-up breasts:1.1), milking breasts , leaning forward, nipples, ",
+        "portrait, (close-up breasts:1.1), oral, from side, irrumatio,  , deepthroat, close-up face  ",
+        "portrait, (close-up breasts:1.1), oral, from side, irrumatio,  , deepthroat, close-up face  , cum in mouth , facial , bukkake, ",
+        "portrait, cum on tongue, tongue out, bukkake, facial , nipples, "
       ],
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",

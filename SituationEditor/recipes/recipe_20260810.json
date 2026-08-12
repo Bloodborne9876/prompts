@@ -1,0 +1,33 @@
+{
+  "title": "recipe_20260810",
+  "character": "ruruka",
+  "negative": "標準",
+  "seedMode": "increment",
+  "seed": -1,
+  "hiresFix": false,
+  "spectrum": true,
+  "steps": [
+    {
+      "situation": "mesu_milking",
+      "outfit": "normal",
+      "count": 4,
+      "size": "portrait_v",
+      "variationMode": "cycle",
+      "face": "kuyashi",
+      "variationFaces": {
+        "0": "kuyashi_ecstasy",
+        "1": "kuyashi_ecstasy",
+        "2": "kuyashi_ecstasy",
+        "3": "ero"
+      }
+    },
+    {
+      "situation": "mesu_missionary",
+      "outfit": "normal",
+      "count": 3,
+      "size": "portrait_h",
+      "variationMode": "cycle",
+      "face": "ero"
+    }
+  ]
+}

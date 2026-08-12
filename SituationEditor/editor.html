@@ -112,7 +112,7 @@
       <option value="fixed">固定（全画像同一）</option>
       <option value="increment">インクリメント（+1）</option>
     </select></div>
-    <div style="flex:0 0 130px"><label>シード値</label><input type="number" id="rSeed" value="-1"></div>
+    <div style="flex:0 0 130px"><label>シード値</label><span style="display:flex;gap:2px"><input type="number" id="rSeed" value="-1" style="min-width:0"><button type="button" class="ghost" id="rSeedDice" title="ランダムなシード値を1つ設定" style="padding:4px 8px">🎲</button></span></div>
     <div style="flex:0 0 130px"><label>HiresFix</label>
       <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0">
         <input type="checkbox" id="rHires" style="width:16px;height:16px"> <span class="hint" id="rHiresHint">使用する</span>
@@ -907,6 +907,7 @@ $('recipeCharReload').onclick = async () => {
 
 function syncSeedUi() {
   $('rSeed').disabled = $('rSeedMode').value === 'random';
+  $('rSeedDice').disabled = $('rSeedMode').value === 'random';
   const hr = settings.generation;
   $('rHiresHint').textContent = $('rHires').checked ? `x${hr.hr_scale} ${hr.hr_upscaler} / step ${hr.hr_second_pass_steps ?? 0} / CFG ${hr.hr_cfg ?? hr.cfg_scale} / Shift ${hr.hr_shift ?? hr.shift}` : '使用する';
 }
@@ -923,13 +924,47 @@ function saveRecipeForm() {
   syncSeedUi();
 }
 ['rTitle','rChar','rNeg','rSeedMode','rSeed','rHires','rSpectrum'].forEach(id => $(id).addEventListener('change', () => { saveRecipeForm(); renderSteps(); }));
+$('rSeedDice').onclick = () => { $('rSeed').value = Math.floor(Math.random() * 2 ** 32); saveRecipeForm(); renderSteps(); };
 
+// variationFaces は variations の index をキーにした行別上書きなので、
+// 並べ替え/挿入時は variations 配列と同じ操作を faces 側にも適用してキーがズレないようにする。
+function remapVariationFacesAfter(st, arr) {
+  // arr: variations と同じ長さ・並びの「元のindex（またはnull=新規行）」の配列
+  if (!st.variationFaces || !Object.keys(st.variationFaces).length) return;
+  const next = {};
+  arr.forEach((origIdx, newIdx) => {
+    if (origIdx != null && st.variationFaces[origIdx] !== undefined) next[newIdx] = st.variationFaces[origIdx];
+  });
+  if (Object.keys(next).length) st.variationFaces = next; else delete st.variationFaces;
+}
+function moveSituVariation(situ, st, fromIdx, toIdx) {
+  if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= situ.variations.length || toIdx >= situ.variations.length) return;
+  const idxMap = situ.variations.map((_, i) => i);
+  const [movedIdx] = idxMap.splice(fromIdx, 1);
+  idxMap.splice(toIdx, 0, movedIdx);
+  const [movedVal] = situ.variations.splice(fromIdx, 1);
+  situ.variations.splice(toIdx, 0, movedVal);
+  remapVariationFacesAfter(st, idxMap);
+}
+function insertSituVariationAt(situ, st, insertIdx) {
+  const idxMap = situ.variations.map((_, i) => i);
+  idxMap.splice(insertIdx, 0, null);
+  situ.variations.splice(insertIdx, 0, '');
+  remapVariationFacesAfter(st, idxMap);
+}
 function renderSteps() {
   const r = recipes[curRecipeName]; if (!r) return;
   const tbody = $('stepTable').querySelector('tbody'); tbody.innerHTML = '';
   const char = characters.find(c => c.id === r.character);
   const outfitKeys = char ? Object.keys(char.outfits) : Object.keys(settings.outfitTemplates);
   const sizeKeys = Object.keys(settings.sizes);
+
+  // キャラ変更等でstep.outfitが選択中キャラの服装に存在しなくなった場合、
+  // 選択可能な先頭（normalがあればそれを優先）に自動補正する（テスト生成時のエラー防止）
+  if (outfitKeys.length) {
+    const fallback = outfitKeys.includes('normal') ? 'normal' : outfitKeys[0];
+    r.steps.forEach(st => { if (!outfitKeys.includes(st.outfit)) st.outfit = fallback; });
+  }
 
   r.steps.forEach((st, i) => {
     const situ = situations.find(s => s.id === st.situation);
@@ -955,7 +990,7 @@ function renderSteps() {
           <option value="fixed" ${st.seedMode === 'fixed' ? 'selected' : ''}>固定</option>
           <option value="increment" ${st.seedMode === 'increment' ? 'selected' : ''}>INC</option>
           <option value="random" ${st.seedMode === 'random' ? 'selected' : ''}>乱</option>
-        </select><input type="number" data-f="seed" value="${Number.isFinite(st.seed) ? st.seed : ''}" placeholder="seed" style="width:92px;margin-left:4px;display:${(st.seedMode === 'fixed' || st.seedMode === 'increment') ? 'inline-block' : 'none'}">
+        </select><input type="number" data-f="seed" value="${Number.isFinite(st.seed) ? st.seed : ''}" placeholder="seed" style="width:92px;margin-left:4px;display:${(st.seedMode === 'fixed' || st.seedMode === 'increment') ? 'inline-block' : 'none'}"><button type="button" class="ghost" data-sdice title="ランダムなシード値を1つ設定" style="padding:2px 6px;margin-left:2px;display:${(st.seedMode === 'fixed' || st.seedMode === 'increment') ? 'inline-block' : 'none'}">🎲</button>
       </td>
       <td style="white-space:nowrap"><button class="ghost" data-stest title="この行だけ1枚テスト生成（未保存・下に表示）">🧪</button> <button class="ghost" data-svar title="variation を1行ずつ指定して生成／やり直し">🔬</button></td>
       <td><button class="danger" data-sdel>×</button></td>`;
@@ -971,6 +1006,7 @@ function renderSteps() {
       }
       renderSteps();
     });
+    tr.querySelector('[data-sdice]').onclick = e => { e.stopPropagation(); st.seed = Math.floor(Math.random() * 2 ** 32); selStepIdx = i; renderSteps(); };
     tr.querySelector('[data-stest]').onclick = e => { e.stopPropagation(); selStepIdx = i; testStep(i); };
     tr.querySelector('[data-svar]').onclick = e => {
       e.stopPropagation();
@@ -1002,12 +1038,14 @@ function renderSteps() {
       td.colSpan = 11;
       td.style.cssText = 'background:var(--bg);padding:8px 12px';
       let html = `<div class="hint" style="margin-bottom:6px">「${situ.name}」の variation を1行ずつ生成／その場で編集（🧪=_test に確認用／▶=本番フォルダに反映。生成前に situations.json へ自動保存されます）。シードは step のシード設定が使われます。表情はこのレシピの行だけに適用されます（situations.json は変更されません）。</div>`;
+      html += ' 行左の⠿をドラッグすると並べ替え、➕で行の直前に空行を挿入できます。';
       html += '<table style="width:100%">';
       const fallbackFaceKey = resolveFaceKey(st, situ, -1); // -1: どのvariationFacesにも一致しない → step.face/situ.defaultFace までのフォールバックだけを見る
       const fallbackFaceName = fallbackFaceKey === 'none' ? 'なし' : (faces.find(f => f.id === fallbackFaceKey)?.name || fallbackFaceKey);
       situ.variations.forEach((v, vi) => {
         const faceSel = (st.variationFaces && st.variationFaces[vi]) || 'inherit';
-        html += `<tr>
+        html += `<tr data-vrow data-vi="${vi}" draggable="true">
+          <td style="width:20px;text-align:center;color:var(--fg-dim);cursor:grab;user-select:none" title="ドラッグで並べ替え">⠿</td>
           <td style="width:32px;color:var(--fg-dim)">${String(vi + 1).padStart(2, '0')}</td>
           <td><input type="text" data-vtext data-vi="${vi}" value="${(v || '').replace(/"/g, '&quot;')}" class="tagcomp" style="width:100%;font-family:Consolas,monospace;font-size:12px;color:#b9d4a3"></td>
           <td style="width:150px">
@@ -1018,17 +1056,18 @@ function renderSteps() {
             </select>
           </td>
           <td style="width:80px"><input type="number" data-vcount value="1" min="1" style="width:60px" title="生成枚数"></td>
-          <td style="width:190px;white-space:nowrap">
+          <td style="width:230px;white-space:nowrap">
+            <button class="ghost" data-vinsert data-vi="${vi}" title="この行の直前に空の variation を挿入">➕</button>
             <button class="ghost" data-vtest data-vi="${vi}" title="_test に確認用生成（保存してから生成）">🧪 テスト</button>
             <button class="primary" data-vfull data-vi="${vi}" title="本番フォルダに生成（既存と同名は連番／保存してから生成）" style="padding:5px 10px">▶ 本番</button>
             <button class="danger" data-vdel data-vi="${vi}" title="この variation 行を削除">×</button>
           </td>
         </tr>`;
       });
-      if (!situ.variations.length) html += `<tr><td colspan="5" class="hint">variation がありません（＋で追加）</td></tr>`;
+      if (!situ.variations.length) html += `<tr><td colspan="6" class="hint">variation がありません（＋で追加）</td></tr>`;
       html += '</table>';
       html += `<div class="toolbar" style="margin-top:6px">
-        <button class="ghost" data-vadd>＋ variation 追加</button>
+        <button class="ghost" data-vadd>＋ variation 追加（末尾）</button>
         <button class="ghost" data-vsave title="編集内容を situations.json に保存（テスト/本番生成時は自動で保存されます）">💾 保存</button>
       </div>`;
       td.innerHTML = html;
@@ -1041,10 +1080,41 @@ function renderSteps() {
       });
       td.querySelectorAll('[data-vdel]').forEach(btn => btn.onclick = ev => {
         ev.stopPropagation();
-        situ.variations.splice(+btn.dataset.vi, 1);
+        const vi = +btn.dataset.vi;
+        const idxMap = situ.variations.map((_, idx) => idx).filter(idx => idx !== vi);
+        situ.variations.splice(vi, 1);
+        remapVariationFacesAfter(st, idxMap);
+        renderSteps();
+      });
+      td.querySelectorAll('[data-vinsert]').forEach(btn => btn.onclick = ev => {
+        ev.stopPropagation();
+        insertSituVariationAt(situ, st, +btn.dataset.vi);
         renderSteps();
       });
       td.querySelector('[data-vadd]').onclick = ev => { ev.stopPropagation(); situ.variations.push(''); renderSteps(); };
+      // ドラッグ&ドロップで variation 行を並べ替え
+      let dragFromVi = null;
+      td.querySelectorAll('[data-vrow]').forEach(row => {
+        row.addEventListener('dragstart', ev => {
+          dragFromVi = +row.dataset.vi;
+          ev.dataTransfer.effectAllowed = 'move';
+          ev.dataTransfer.setData('text/plain', String(dragFromVi));
+          row.style.opacity = '0.5';
+        });
+        row.addEventListener('dragend', () => { row.style.opacity = ''; });
+        row.addEventListener('dragover', ev => { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; row.style.background = 'rgba(128,160,255,0.15)'; });
+        row.addEventListener('dragleave', () => { row.style.background = ''; });
+        row.addEventListener('drop', ev => {
+          ev.preventDefault();
+          row.style.background = '';
+          const toVi = +row.dataset.vi;
+          const fromVi = dragFromVi != null ? dragFromVi : +ev.dataTransfer.getData('text/plain');
+          if (Number.isInteger(fromVi) && Number.isInteger(toVi) && fromVi !== toVi) {
+            moveSituVariation(situ, st, fromVi, toVi);
+            renderSteps();
+          }
+        });
+      });
       td.querySelector('[data-vsave]').onclick = async ev => {
         ev.stopPropagation();
         if (await persistSituations()) { status(`「${situ.name}」の variations を保存しました`); renderSituList(); }
