@@ -1,6 +1,29 @@
 {
   "characters": [
     {
+      "id": "ruruka",
+      "name": "森亜るるか",
+      "series": "名探偵プリキュア",
+      "base": "1girl, solo, <lora:cure_arcana_shadow_moria_luluka_anima_v1:0.8> moria luluka, meitantei precure!, silver hair, long hair, shiny hair, hair between eyes, hair intakes, sidelocks, antenna hair, crossed bangs, purple eyes, eyebrows visible through hair, thick eyebrows, eyelashes, hair bow, black bow, bow hairband , small breasts,",
+      "outfits": {
+        "normal": "casual, black capelet, cross necklace, white shirt, long sleeves, collared dress, frills, double-breasted, black skirt, pleated skirt, grey pantyhose",
+        "nude": "completely nude"
+      }
+    },
+    {
+      "id": "loli",
+      "name": "ロリ女",
+      "series": "オリジナル",
+      "base": "1girl, solo, loli, flat chest, black hair, red eyes,",
+      "outfits": {
+        "normal": "short twintails, denim skirt, pencil skirt, white camisole,",
+        "torn": "torn clothes",
+        "underwear": "white bra, white panties",
+        "nude": "completely nude",
+        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves"
+      }
+    },
+    {
       "id": "alisa",
       "name": "アーリャさん",
       "series": "アーリャさん",
