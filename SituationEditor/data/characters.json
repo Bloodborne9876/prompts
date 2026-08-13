@@ -1,29 +1,6 @@
 {
   "characters": [
     {
-      "id": "ruruka",
-      "name": "森亜るるか",
-      "series": "名探偵プリキュア",
-      "base": "1girl, solo, <lora:cure_arcana_shadow_moria_luluka_anima_v1:0.8> moria luluka, meitantei precure!, silver hair, long hair, shiny hair, hair between eyes, hair intakes, sidelocks, antenna hair, crossed bangs, purple eyes, eyebrows visible through hair, thick eyebrows, eyelashes, hair bow, black bow, bow hairband , small breasts,",
-      "outfits": {
-        "normal": "casual, black capelet, cross necklace, white shirt, long sleeves, collared dress, frills, double-breasted, black skirt, pleated skirt, grey pantyhose",
-        "nude": "completely nude"
-      }
-    },
-    {
-      "id": "loli",
-      "name": "ロリ女",
-      "series": "オリジナル",
-      "base": "1girl, solo, loli, flat chest, black hair, red eyes,",
-      "outfits": {
-        "normal": "short twintails, denim skirt, pencil skirt, white camisole,",
-        "torn": "torn clothes",
-        "underwear": "white bra, white panties",
-        "nude": "completely nude",
-        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves"
-      }
-    },
-    {
       "id": "alisa",
       "name": "アーリャさん",
       "series": "アーリャさん",
@@ -1009,7 +986,7 @@
       "id": "trailblazer",
       "name": "trailblazer",
       "series": "star_rail",
-      "base": "1girl, solo, trailblazer ((honkai: star rail))",
+      "base": "1girl, solo, trailblazer \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1023,7 +1000,7 @@
       "id": "firefly",
       "name": "firefly",
       "series": "star_rail",
-      "base": "1girl, solo, firefly ((honkai: star rail))",
+      "base": "1girl, solo, firefly \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1037,7 +1014,7 @@
       "id": "stelle",
       "name": "stelle",
       "series": "star_rail",
-      "base": "1girl, solo, stelle ((honkai: star rail))",
+      "base": "1girl, solo, stelle \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1051,7 +1028,7 @@
       "id": "kafka",
       "name": "kafka",
       "series": "star_rail",
-      "base": "1girl, solo, kafka ((honkai: star rail))",
+      "base": "1girl, solo, kafka \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1062,10 +1039,10 @@
       }
     },
     {
-      "id": "march",
-      "name": "march",
+      "id": "march_7th",
+      "name": "march_7th",
       "series": "star_rail",
-      "base": "1girl, solo, march (7th (honkai: star rail))",
+      "base": "1girl, solo, march 7th \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1079,7 +1056,7 @@
       "id": "acheron",
       "name": "acheron",
       "series": "star_rail",
-      "base": "1girl, solo, acheron ((honkai: star rail))",
+      "base": "1girl, solo, acheron \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1093,7 +1070,7 @@
       "id": "caelus",
       "name": "caelus",
       "series": "star_rail",
-      "base": "1girl, solo, caelus ((honkai: star rail))",
+      "base": "1girl, solo, caelus \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1107,7 +1084,7 @@
       "id": "phainon",
       "name": "phainon",
       "series": "star_rail",
-      "base": "1girl, solo, phainon ((honkai: star rail))",
+      "base": "1girl, solo, phainon \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1121,7 +1098,7 @@
       "id": "sparkle",
       "name": "sparkle",
       "series": "star_rail",
-      "base": "1girl, solo, sparkle ((honkai: star rail))",
+      "base": "1girl, solo, sparkle \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1135,7 +1112,7 @@
       "id": "robin",
       "name": "robin",
       "series": "star_rail",
-      "base": "1girl, solo, robin ((honkai: star rail))",
+      "base": "1girl, solo, robin \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1146,10 +1123,10 @@
       }
     },
     {
-      "id": "silver",
-      "name": "silver",
+      "id": "silver_wolf",
+      "name": "silver_wolf",
       "series": "star_rail",
-      "base": "1girl, solo, silver (wolf (honkai: star rail))",
+      "base": "1girl, solo, silver wolf \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1163,7 +1140,7 @@
       "id": "aventurine",
       "name": "aventurine",
       "series": "star_rail",
-      "base": "1girl, solo, aventurine ((honkai: star rail))",
+      "base": "1girl, solo, aventurine \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1174,10 +1151,10 @@
       }
     },
     {
-      "id": "dan",
-      "name": "dan",
+      "id": "dan_heng",
+      "name": "dan_heng",
       "series": "star_rail",
-      "base": "1girl, solo, dan (heng (honkai: star rail))",
+      "base": "1girl, solo, dan heng \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1191,7 +1168,7 @@
       "id": "herta",
       "name": "herta",
       "series": "star_rail",
-      "base": "1girl, solo, herta ((honkai: star rail))",
+      "base": "1girl, solo, herta \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1205,7 +1182,7 @@
       "id": "mydei",
       "name": "mydei",
       "series": "star_rail",
-      "base": "1girl, solo, mydei ((honkai: star rail))",
+      "base": "1girl, solo, mydei \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1219,7 +1196,7 @@
       "id": "castorice",
       "name": "castorice",
       "series": "star_rail",
-      "base": "1girl, solo, castorice ((honkai: star rail))",
+      "base": "1girl, solo, castorice \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1230,10 +1207,10 @@
       }
     },
     {
-      "id": "black",
-      "name": "black",
+      "id": "black_swan",
+      "name": "black_swan",
       "series": "star_rail",
-      "base": "1girl, solo, black (swan (honkai: star rail))",
+      "base": "1girl, solo, black swan \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1247,21 +1224,7 @@
       "id": "blade",
       "name": "blade",
       "series": "star_rail",
-      "base": "1girl, solo, blade ((honkai: star rail))",
-      "outfits": {
-        "normal": "",
-        "torn": "(torn clothes:1.2)",
-        "underwear": "white bra, white panties, underwear only",
-        "nude": "completely nude",
-        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves",
-        "seifuku_torn": "school uniform, pleated skirt, plaid skirt, (torn clothes:1.2), white collared shirt, short sleeves"
-      }
-    },
-    {
-      "id": "the",
-      "name": "the",
-      "series": "star_rail",
-      "base": "1girl, solo, the (herta (honkai: star rail))",
+      "base": "1girl, solo, blade \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1275,7 +1238,7 @@
       "id": "cyrene",
       "name": "cyrene",
       "series": "star_rail",
-      "base": "1girl, solo, cyrene ((honkai: star rail))",
+      "base": "1girl, solo, cyrene \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1289,7 +1252,7 @@
       "id": "sunday",
       "name": "sunday",
       "series": "star_rail",
-      "base": "1girl, solo, sunday ((honkai: star rail))",
+      "base": "1girl, solo, sunday \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1300,24 +1263,10 @@
       }
     },
     {
-      "id": "dr",
-      "name": "dr.",
+      "id": "ruan_mei",
+      "name": "ruan_mei",
       "series": "star_rail",
-      "base": "1girl, solo, dr. (ratio (honkai: star rail))",
-      "outfits": {
-        "normal": "",
-        "torn": "(torn clothes:1.2)",
-        "underwear": "white bra, white panties, underwear only",
-        "nude": "completely nude",
-        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves",
-        "seifuku_torn": "school uniform, pleated skirt, plaid skirt, (torn clothes:1.2), white collared shirt, short sleeves"
-      }
-    },
-    {
-      "id": "ruan",
-      "name": "ruan",
-      "series": "star_rail",
-      "base": "1girl, solo, ruan (mei (honkai: star rail))",
+      "base": "1girl, solo, ruan mei \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1331,7 +1280,7 @@
       "id": "topaz",
       "name": "topaz",
       "series": "star_rail",
-      "base": "1girl, solo, topaz ((honkai: star rail))",
+      "base": "1girl, solo, topaz \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1345,7 +1294,7 @@
       "id": "aglaea",
       "name": "aglaea",
       "series": "star_rail",
-      "base": "1girl, solo, aglaea ((honkai: star rail))",
+      "base": "1girl, solo, aglaea \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1359,7 +1308,7 @@
       "id": "himeko",
       "name": "himeko",
       "series": "star_rail",
-      "base": "1girl, solo, himeko ((honkai: star rail))",
+      "base": "1girl, solo, himeko \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1373,7 +1322,7 @@
       "id": "anaxa",
       "name": "anaxa",
       "series": "star_rail",
-      "base": "1girl, solo, anaxa ((honkai: star rail))",
+      "base": "1girl, solo, anaxa \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1387,7 +1336,7 @@
       "id": "cipher",
       "name": "cipher",
       "series": "star_rail",
-      "base": "1girl, solo, cipher ((honkai: star rail))",
+      "base": "1girl, solo, cipher \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1401,7 +1350,7 @@
       "id": "jingliu",
       "name": "jingliu",
       "series": "star_rail",
-      "base": "1girl, solo, jingliu ((honkai: star rail))",
+      "base": "1girl, solo, jingliu \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1415,7 +1364,7 @@
       "id": "feixiao",
       "name": "feixiao",
       "series": "star_rail",
-      "base": "1girl, solo, feixiao ((honkai: star rail))",
+      "base": "1girl, solo, feixiao \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1429,7 +1378,7 @@
       "id": "hyacine",
       "name": "hyacine",
       "series": "star_rail",
-      "base": "1girl, solo, hyacine ((honkai: star rail))",
+      "base": "1girl, solo, hyacine \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1440,10 +1389,10 @@
       }
     },
     {
-      "id": "fu",
-      "name": "fu",
+      "id": "fu_xuan",
+      "name": "fu_xuan",
       "series": "star_rail",
-      "base": "1girl, solo, fu (xuan (honkai: star rail))",
+      "base": "1girl, solo, fu xuan \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1457,7 +1406,7 @@
       "id": "tingyun",
       "name": "tingyun",
       "series": "star_rail",
-      "base": "1girl, solo, tingyun ((honkai: star rail))",
+      "base": "1girl, solo, tingyun \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1471,7 +1420,7 @@
       "id": "seele",
       "name": "seele",
       "series": "star_rail",
-      "base": "1girl, solo, seele ((honkai: star rail))",
+      "base": "1girl, solo, seele \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1485,7 +1434,7 @@
       "id": "boothill",
       "name": "boothill",
       "series": "star_rail",
-      "base": "1girl, solo, boothill ((honkai: star rail))",
+      "base": "1girl, solo, boothill \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1499,7 +1448,7 @@
       "id": "pom_pom",
       "name": "pom-pom",
       "series": "star_rail",
-      "base": "1girl, solo, pom-pom ((honkai: star rail))",
+      "base": "1girl, solo, pom-pom \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1513,7 +1462,7 @@
       "id": "yunli",
       "name": "yunli",
       "series": "star_rail",
-      "base": "1girl, solo, yunli ((honkai: star rail))",
+      "base": "1girl, solo, yunli \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1527,7 +1476,7 @@
       "id": "sam",
       "name": "sam",
       "series": "star_rail",
-      "base": "1girl, solo, sam ((honkai: star rail))",
+      "base": "1girl, solo, sam \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1541,7 +1490,7 @@
       "id": "huohuo",
       "name": "huohuo",
       "series": "star_rail",
-      "base": "1girl, solo, huohuo ((honkai: star rail))",
+      "base": "1girl, solo, huohuo \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1555,7 +1504,7 @@
       "id": "lingsha",
       "name": "lingsha",
       "series": "star_rail",
-      "base": "1girl, solo, lingsha ((honkai: star rail))",
+      "base": "1girl, solo, lingsha \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1569,7 +1518,7 @@
       "id": "tribbie",
       "name": "tribbie",
       "series": "star_rail",
-      "base": "1girl, solo, tribbie ((honkai: star rail))",
+      "base": "1girl, solo, tribbie \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1583,7 +1532,7 @@
       "id": "jade",
       "name": "jade",
       "series": "star_rail",
-      "base": "1girl, solo, jade ((honkai: star rail))",
+      "base": "1girl, solo, jade \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1597,7 +1546,7 @@
       "id": "jiaoqiu",
       "name": "jiaoqiu",
       "series": "star_rail",
-      "base": "1girl, solo, jiaoqiu ((honkai: star rail))",
+      "base": "1girl, solo, jiaoqiu \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1611,7 +1560,7 @@
       "id": "trotter",
       "name": "trotter",
       "series": "star_rail",
-      "base": "1girl, solo, trotter ((honkai: star rail))",
+      "base": "1girl, solo, trotter \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1625,7 +1574,7 @@
       "id": "yanqing",
       "name": "yanqing",
       "series": "star_rail",
-      "base": "1girl, solo, yanqing ((honkai: star rail))",
+      "base": "1girl, solo, yanqing \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1639,7 +1588,7 @@
       "id": "qingque",
       "name": "qingque",
       "series": "star_rail",
-      "base": "1girl, solo, qingque ((honkai: star rail))",
+      "base": "1girl, solo, qingque \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1653,7 +1602,7 @@
       "id": "clara",
       "name": "clara",
       "series": "star_rail",
-      "base": "1girl, solo, clara ((honkai: star rail))",
+      "base": "1girl, solo, clara \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1667,7 +1616,7 @@
       "id": "cerydra",
       "name": "cerydra",
       "series": "star_rail",
-      "base": "1girl, solo, cerydra ((honkai: star rail))",
+      "base": "1girl, solo, cerydra \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1681,7 +1630,7 @@
       "id": "evernight",
       "name": "evernight",
       "series": "star_rail",
-      "base": "1girl, solo, evernight ((honkai: star rail))",
+      "base": "1girl, solo, evernight \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1695,7 +1644,7 @@
       "id": "numby",
       "name": "numby",
       "series": "star_rail",
-      "base": "1girl, solo, numby ((honkai: star rail))",
+      "base": "1girl, solo, numby \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1709,7 +1658,7 @@
       "id": "bailu",
       "name": "bailu",
       "series": "star_rail",
-      "base": "1girl, solo, bailu ((honkai: star rail))",
+      "base": "1girl, solo, bailu \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1723,7 +1672,7 @@
       "id": "hysilens",
       "name": "hysilens",
       "series": "star_rail",
-      "base": "1girl, solo, hysilens ((honkai: star rail))",
+      "base": "1girl, solo, hysilens \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1737,7 +1686,7 @@
       "id": "fugue",
       "name": "fugue",
       "series": "star_rail",
-      "base": "1girl, solo, fugue ((honkai: star rail))",
+      "base": "1girl, solo, fugue \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1751,21 +1700,7 @@
       "id": "rappa",
       "name": "rappa",
       "series": "star_rail",
-      "base": "1girl, solo, rappa ((honkai: star rail))",
-      "outfits": {
-        "normal": "",
-        "torn": "(torn clothes:1.2)",
-        "underwear": "white bra, white panties, underwear only",
-        "nude": "completely nude",
-        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves",
-        "seifuku_torn": "school uniform, pleated skirt, plaid skirt, (torn clothes:1.2), white collared shirt, short sleeves"
-      }
-    },
-    {
-      "id": "little",
-      "name": "little",
-      "series": "star_rail",
-      "base": "1girl, solo, little (ica (honkai: star rail))",
+      "base": "1girl, solo, rappa \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1779,7 +1714,7 @@
       "id": "asta",
       "name": "asta",
       "series": "star_rail",
-      "base": "1girl, solo, asta ((honkai: star rail))",
+      "base": "1girl, solo, asta \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1793,7 +1728,7 @@
       "id": "trianne",
       "name": "trianne",
       "series": "star_rail",
-      "base": "1girl, solo, trianne ((honkai: star rail))",
+      "base": "1girl, solo, trianne \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1807,7 +1742,7 @@
       "id": "argenti",
       "name": "argenti",
       "series": "star_rail",
-      "base": "1girl, solo, argenti ((honkai: star rail))",
+      "base": "1girl, solo, argenti \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1821,7 +1756,7 @@
       "id": "trinnon",
       "name": "trinnon",
       "series": "star_rail",
-      "base": "1girl, solo, trinnon ((honkai: star rail))",
+      "base": "1girl, solo, trinnon \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1835,7 +1770,7 @@
       "id": "gallagher",
       "name": "gallagher",
       "series": "star_rail",
-      "base": "1girl, solo, gallagher ((honkai: star rail))",
+      "base": "1girl, solo, gallagher \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1849,7 +1784,7 @@
       "id": "luocha",
       "name": "luocha",
       "series": "star_rail",
-      "base": "1girl, solo, luocha ((honkai: star rail))",
+      "base": "1girl, solo, luocha \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1863,7 +1798,7 @@
       "id": "moze",
       "name": "moze",
       "series": "star_rail",
-      "base": "1girl, solo, moze ((honkai: star rail))",
+      "base": "1girl, solo, moze \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1877,7 +1812,7 @@
       "id": "sushang",
       "name": "sushang",
       "series": "star_rail",
-      "base": "1girl, solo, sushang ((honkai: star rail))",
+      "base": "1girl, solo, sushang \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1891,7 +1826,7 @@
       "id": "guinaifen",
       "name": "guinaifen",
       "series": "star_rail",
-      "base": "1girl, solo, guinaifen ((honkai: star rail))",
+      "base": "1girl, solo, guinaifen \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1905,7 +1840,7 @@
       "id": "mem",
       "name": "mem",
       "series": "star_rail",
-      "base": "1girl, solo, mem ((honkai: star rail))",
+      "base": "1girl, solo, mem \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1919,7 +1854,7 @@
       "id": "yukong",
       "name": "yukong",
       "series": "star_rail",
-      "base": "1girl, solo, yukong ((honkai: star rail))",
+      "base": "1girl, solo, yukong \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1933,7 +1868,7 @@
       "id": "kakavasha",
       "name": "kakavasha",
       "series": "star_rail",
-      "base": "1girl, solo, kakavasha ((honkai: star rail))",
+      "base": "1girl, solo, kakavasha \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1947,7 +1882,7 @@
       "id": "pela",
       "name": "pela",
       "series": "star_rail",
-      "base": "1girl, solo, pela ((honkai: star rail))",
+      "base": "1girl, solo, pela \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1961,7 +1896,7 @@
       "id": "tail",
       "name": "tail",
       "series": "star_rail",
-      "base": "1girl, solo, tail ((honkai: star rail))",
+      "base": "1girl, solo, tail \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -1975,21 +1910,7 @@
       "id": "yingxing",
       "name": "yingxing",
       "series": "star_rail",
-      "base": "1girl, solo, yingxing ((honkai: star rail))",
-      "outfits": {
-        "normal": "",
-        "torn": "(torn clothes:1.2)",
-        "underwear": "white bra, white panties, underwear only",
-        "nude": "completely nude",
-        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves",
-        "seifuku_torn": "school uniform, pleated skirt, plaid skirt, (torn clothes:1.2), white collared shirt, short sleeves"
-      }
-    },
-    {
-      "id": "saber",
-      "name": "saber",
-      "series": "star_rail",
-      "base": "1girl, solo, saber ((fate))",
+      "base": "1girl, solo, yingxing \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2003,7 +1924,7 @@
       "id": "misha",
       "name": "misha",
       "series": "star_rail",
-      "base": "1girl, solo, misha ((honkai: star rail))",
+      "base": "1girl, solo, misha \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2017,7 +1938,7 @@
       "id": "hanya",
       "name": "hanya",
       "series": "star_rail",
-      "base": "1girl, solo, hanya ((honkai: star rail))",
+      "base": "1girl, solo, hanya \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2031,7 +1952,7 @@
       "id": "fuyuan",
       "name": "fuyuan",
       "series": "star_rail",
-      "base": "1girl, solo, fuyuan ((honkai: star rail))",
+      "base": "1girl, solo, fuyuan \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2045,7 +1966,7 @@
       "id": "clockie",
       "name": "clockie",
       "series": "star_rail",
-      "base": "1girl, solo, clockie ((honkai: star rail))",
+      "base": "1girl, solo, clockie \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2059,7 +1980,7 @@
       "id": "xueyi",
       "name": "xueyi",
       "series": "star_rail",
-      "base": "1girl, solo, xueyi ((honkai: star rail))",
+      "base": "1girl, solo, xueyi \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2073,7 +1994,7 @@
       "id": "screwllum",
       "name": "screwllum",
       "series": "star_rail",
-      "base": "1girl, solo, screwllum ((honkai: star rail))",
+      "base": "1girl, solo, screwllum \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2087,7 +2008,7 @@
       "id": "wubbaboo",
       "name": "wubbaboo",
       "series": "star_rail",
-      "base": "1girl, solo, wubbaboo ((honkai: star rail))",
+      "base": "1girl, solo, wubbaboo \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2101,7 +2022,7 @@
       "id": "pollux",
       "name": "pollux",
       "series": "star_rail",
-      "base": "1girl, solo, pollux ((honkai: star rail))",
+      "base": "1girl, solo, pollux \\(honkai: star rail\\)",
       "outfits": {
         "normal": "",
         "torn": "(torn clothes:1.2)",
@@ -2995,7 +2916,7 @@
         "seifuku": "school uniform, shirt, bow, sailor collar, skirt, purple shirt, bowtie, short sleeves, pleated skirt, puffy sleeves, puffy short sleeves, sailor shirt, long sleeves, summer uniform, thighhighs, white skirt, purple bow, hat",
         "seifuku_torn": "school uniform, shirt, bow, sailor collar, skirt, purple shirt, bowtie, short sleeves, pleated skirt, puffy sleeves, puffy short sleeves, sailor shirt, long sleeves, summer uniform, thighhighs, white skirt, purple bow, hat, (torn clothes:1.2)",
         "race": "ear ornament, black gloves, white gloves, asymmetrical gloves, mismatched gloves, detached sleeves, puffy sleeves, short sleeves, long sleeves, asymmetrical sleeves, uneven sleeves, ribbon, bare shoulders, off-shoulder dress, black dress, frilled dress, center frills, knee boots, asymmetrical footwear, mismatched footwear",
-        "casual": "jewelry, necklace, long sleeves, white shirt, belt, necklace, blue skirt, long skirt, floral print",
+        "casual": "jewelry, necklace, long sleeves, white shirt, belt, necklace, blue skirt, long skirt, floral print skirt,",
         "flowers_of_prayer_dance_in_the_night_breeze": "bare shoulders, cleavage, dress, white dress, official alternate costume, thighhighs, blue thighhighs, strapless dress, ear ribbon",
         "neige_emeraude": "gloves, jacket, black gloves, shirt, white jacket, long sleeves, official alternate costume, boots, collared shirt, white shirt, dress, vest, sleeveless dress, thigh boots, bow",
         "ssr_speed": "official alternate costume, ear ornament, choker, detached sleeves, wrist cuffs, off-shoulder dress, white dress, strapless dress, bare shoulders, collarbone, blue thighhighs",

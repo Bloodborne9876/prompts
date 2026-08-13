@@ -109,6 +109,14 @@ def load_tags():
     return entries
 
 
+@app.post("/api/tags/exact")
+def api_tags_exact(body: dict = Body(...)):
+    """タグ名の完全一致で件数だけをまとめて引く (キャラタブでの人気度バッジ表示用)"""
+    names = body.get("names") or []
+    tag_count = {name: count for name, count, _aliases, _jp in TAGS}
+    return {n: tag_count.get(n, 0) for n in names}
+
+
 @app.get("/api/tags")
 def api_tags(q: str = "", limit: int = 10):
     q = q.strip().lower()

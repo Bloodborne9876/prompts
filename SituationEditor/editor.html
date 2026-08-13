@@ -672,6 +672,33 @@ $('fSave').onclick = async () => {
 // ============================================================
 // キャラタブ
 // ============================================================
+// base 中の「xxx \(...series\)」トークンを danbooru タグ形式 (xxx_(...series)) に正規化して返す。
+// series はキャラ側で "blue_archive" のようにアンダースコア区切りだが、base 側の括弧内表記は
+// "blue archive" のようにスペース区切りだったり、"honkai: star rail" のように接頭辞付きだったり
+// するため、括弧の中身が series 名（スペース区切り）で終わっていれば一致とみなす。
+// 該当なし（オリジナルキャラ / 括弧タグが無い等）は null。
+function charMainTag(c) {
+  if (!c.series) return null;
+  const sv = c.series.replace(/_/g, ' ');
+  const parts = (c.base || '').split(',').map(s => s.trim());
+  const tok = parts.find(p => {
+    const m = p.match(/\\?\(([^()\\]*)\\?\)$/);   // 末尾の括弧1つ分（エスケープ有無どちらも許容）
+    return m && (m[1] === sv || m[1].endsWith(' ' + sv) || m[1].endsWith(': ' + sv));
+  });
+  if (!tok) return null;
+  return tok.replace(/\\/g, '').replace(/ /g, '_');
+}
+
+const charTagCounts = {};   // main tag -> 投稿数（一度引いたら使い回す。辞書はサーバー起動中は不変）
+async function fetchCharTagCounts() {
+  const names = [...new Set(characters.map(charMainTag).filter(t => t && !(t in charTagCounts)))];
+  if (!names.length) return false;
+  try {
+    Object.assign(charTagCounts, await api.post('/api/tags/exact', { names }));
+    return true;
+  } catch { return false; }
+}
+
 function renderCharList() {
   const q = $('cFilter').value.toLowerCase();
   const list = $('cList'); list.innerHTML = '';
@@ -679,12 +706,14 @@ function renderCharList() {
     const text = `${c.id} ${c.name} ${c.series || ''}`.toLowerCase();
     if (q && !text.includes(q)) return;
     const d = document.createElement('div');
-    d.textContent = `${c.id}（${c.series || '-'}）`;
+    const tag = charMainTag(c), n = tag ? charTagCounts[tag] : undefined;
+    d.innerHTML = `${c.id}（${c.series || '-'}）` + (n ? ` <span style="color:var(--fg-dim);font-size:11px">${tcCount(n)}</span>` : '');
     if (c === curChar) d.classList.add('sel');
     d.onclick = () => { saveCharForm(); curChar = c; renderCharList(); renderCharDetail(); };
     list.appendChild(d);
   });
   $('charList').innerHTML = characters.map(c => `<option value="${c.id}">${c.name}（${c.series || ''}）</option>`).join('');
+  fetchCharTagCounts().then(got => { if (got) renderCharList(); });   // 未取得分があれば裏で引いて再描画
 }
 $('cFilter').oninput = renderCharList;
 

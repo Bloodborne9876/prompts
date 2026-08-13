@@ -3,8 +3,8 @@
   "character": "ruruka",
   "negative": "標準",
   "seedMode": "increment",
-  "seed": -1,
-  "hiresFix": false,
+  "seed": 547637157,
+  "hiresFix": true,
   "spectrum": true,
   "steps": [
     {
@@ -23,11 +23,14 @@
     },
     {
       "situation": "mesu_missionary",
-      "outfit": "normal",
+      "outfit": "normal_torn",
       "count": 3,
       "size": "portrait_h",
       "variationMode": "cycle",
-      "face": "ero"
+      "face": "ero",
+      "variationFaces": {
+        "0": "kuyashi_ecstasy"
+      }
     }
   ]
 }
