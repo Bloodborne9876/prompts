@@ -1,9 +1,9 @@
 {
   "title": "recipe_20260810",
-  "character": "ruruka",
+  "character": "fujita_kotone",
   "negative": "標準",
-  "seedMode": "increment",
-  "seed": 547637157,
+  "seedMode": "fixed",
+  "seed": 3207809453,
   "hiresFix": true,
   "spectrum": true,
   "steps": [
@@ -23,13 +23,32 @@
     },
     {
       "situation": "mesu_missionary",
-      "outfit": "normal_torn",
+      "outfit": "normal",
       "count": 3,
       "size": "portrait_h",
       "variationMode": "cycle",
       "face": "ero",
       "variationFaces": {
         "0": "kuyashi_ecstasy"
+      }
+    },
+    {
+      "situation": "zenkagami",
+      "outfit": "normal",
+      "count": 6,
+      "size": "portrait_h",
+      "variationMode": "cycle",
+      "variationFaces": {
+        "1": "naki",
+        "2": "ero",
+        "3": "odoroki",
+        "4": "ero"
+      },
+      "variationClothes": {
+        "1": "torn",
+        "2": "torn",
+        "3": "torn",
+        "4": "torn"
       }
     }
   ]

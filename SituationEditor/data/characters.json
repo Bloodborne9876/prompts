@@ -4973,14 +4973,12 @@
       "id": "fujita_kotone",
       "name": "fujita kotone",
       "series": "学マス",
-      "base": "1girl, solo, fujita kotone",
+      "base": "1girl, solo, fujita kotone, gakuen idolmaster,  long hair, blonde hair, twin braids, hair ribbon, hairclip, yellow eyes",
       "outfits": {
-        "normal": "",
-        "torn": "(torn clothes:1.2)",
+        "normal": "multicolored jacket, yellow shirt, print shirt, long sleeves, pleated skirt, plaid skirt, socks,",
         "underwear": "white bra, white panties, underwear only",
         "nude": "completely nude",
-        "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves",
-        "seifuku_torn": "school uniform, pleated skirt, plaid skirt, (torn clothes:1.2), white collared shirt, short sleeves"
+        "school uniform": "school uniform, white collared shirt, blue neck ribbon, short sleeves, shirt tucked in, pleated skirt, blue plaid skirt, white socks,"
       }
     },
     {

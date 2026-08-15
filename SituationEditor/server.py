@@ -256,6 +256,29 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
         if outfit is None:
             raise HTTPException(400, f"キャラ '{char['id']}' に服装 '{outfit_key}' がありません (step {idx})")
 
+        # 破れ/はだけ: settings.clothesStateTags のキーを自由に追加できる (例: torn/torn_bra/open/open_bra)
+        # { キー: { "label": "ComboBox表示名", "tag": "追加する実タグ" } } 形式 (値が文字列だけの旧形式は tag として扱う)
+        # variationClothes[行番号] (行ごと上書き。'none'=タグなしに強制／それ以外はキー名) > step.clothesState (step既定キー) > なし
+        # 服装ブロック（キャラbase+服装の直後）に追加。選択肢の中身は settings.json の clothesStateTags で編集可能（設定タブから編集）
+        step_clothes_state = step.get("clothesState")
+        variation_clothes = step.get("variationClothes") or {}
+        clothes_state_tags = settings.get("clothesStateTags") or {}
+
+        def clothes_tag_for_key(key):
+            if not key:
+                return ""
+            raw = clothes_state_tags.get(key)
+            if raw is None:
+                return ""
+            if isinstance(raw, str):
+                return raw
+            return raw.get("tag", "")
+
+        def resolve_clothes_tag(var_idx):
+            override = variation_clothes.get(str(var_idx))
+            state = "" if override == "none" else (override or step_clothes_state or "")
+            return clothes_tag_for_key(state)
+
         size_key = step.get("size") or situ.get("defaultSize", "portrait")
         size = settings["sizes"].get(size_key)
         if not size:
@@ -300,11 +323,12 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
                 var_idx = i % len(variations)
             variation = variations[var_idx]
             face_tags = resolve_face_tags(var_idx)
+            clothes_tag = resolve_clothes_tag(var_idx)
             # useBreak=false (既定) は WebUI と同じ「ただの改行」区切り。
             # BREAK はCLIP系チャンク分割用で、Qwenエンコーダのモデルでは挙動が変わるため任意化
             blocks = [
                 settings.get("qualityHeader", ""),
-                join_tags(char.get("base", ""), outfit),
+                join_tags(char.get("base", ""), outfit, clothes_tag),
                 join_tags(face_tags, tag_common, situ.get("base", ""), variation, settings.get("commonTail", "")),
             ]
             sep = "\nBREAK\n" if settings.get("useBreak") else "\n"
@@ -556,6 +580,17 @@ def api_last_request():
     return LAST_REQUEST
 
 
+def _is_hires_png(p: Path) -> bool:
+    # infotext (PNG の parameters テキストチャンク) に "Hires upscale:" があれば hires 生成とみなす。
+    # pixel データはロードしないので open() のみで十分軽量。
+    try:
+        with Image.open(p) as img:
+            params = img.info.get("parameters", "")
+        return "Hires upscale:" in params
+    except Exception:
+        return False
+
+
 @app.get("/api/gallery")
 def api_gallery():
     result = {}
@@ -567,6 +602,7 @@ def api_gallery():
             entries.append({
                 "path": p.relative_to(OUTPUT_DIR).as_posix(),
                 "mtime": int(p.stat().st_mtime),
+                "hires": _is_hires_png(p),
             })
         if entries:
             result[folder.name] = entries

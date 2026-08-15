@@ -220,18 +220,17 @@
       ],
       "base": "torn clothes, leaning forward, restrained",
       "variations": [
-        "bent over, { arms up | spread arms }, (upper body:1.2), tentacles under clothes",
+        "bent over, { arms up | spread arms }, upper body",
         "{ tentacles breast sucking | milking tentacles }, (heavy breathing, trembling:1.2), sound effects",
-        "(tentacles breast sucking:1.2), trembling",
-        "(tentacles breast sucking:1.2), trembling, irrumatio, motion lines, motion blur",
-        "(tentacles breast sucking:1.2), trembling, irrumatio, motion lines, motion blur",
-        "(tentacles breast sucking:1.2), trembling, (irrumatio:1.2), deepthroat, motion lines, motion blur",
-        "(tentacles breast sucking:1.2), trembling, (irrumatio:1.2), deepthroat, motion lines, motion blur, cum in mouth",
+        "{ tentacles breast sucking | milking tentacles } , trembling, irrumatio, motion lines, motion blur",
+        "{ tentacles breast sucking | milking tentacles } , trembling, irrumatio , deepthroat, motion lines, motion blur, cum in mouth",
         "cum in mouth, cum in throat, heavy breathing, cum on tongue"
       ],
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
-      "defaultFace": "haji_rand"
+      "defaultFace": "haji_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "fellatio_resist",
@@ -276,7 +275,9 @@
       ],
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
-      "defaultFace": "haji_rand"
+      "defaultFace": "haji_rand",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "kupa_back",
@@ -297,7 +298,9 @@
       ],
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "notes": "",
+      "negativeExtra": ""
     },
     {
       "id": "insertion_basic",
@@ -327,7 +330,8 @@
       "notes": "大量挿入にする場合は base に (large insertion:1.2) を追加",
       "defaultOutfit": "torn",
       "defaultSize": "portrait_v",
-      "defaultFace": "none"
+      "defaultFace": "none",
+      "negativeExtra": ""
     },
     {
       "id": "awaken_lying",

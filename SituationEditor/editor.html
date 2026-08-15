@@ -52,6 +52,7 @@
   pre.preview { background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; white-space: pre-wrap; word-break: break-all; font-size: 12px; color: #b9d4a3; max-height: 260px; overflow-y: auto; }
   .toolbar { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; align-items: center; }
   .hint { color: var(--fg-dim); font-size: 12px; }
+  .hint.error { color: var(--danger); }
   #welcome { padding: 60px; text-align: center; }
   .badge { background: var(--bg3); border-radius: 10px; padding: 1px 8px; font-size: 11px; color: var(--fg-dim); margin-left: 6px; }
   code.cmd { background: var(--bg3); padding: 2px 8px; border-radius: 4px; user-select: all; }
@@ -130,7 +131,7 @@
     <span class="hint" style="margin-left:auto">生成: <code class="cmd" id="rCmd"></code></span>
   </div>
   <table id="stepTable">
-    <thead><tr><th></th><th>#</th><th>シチュエーション</th><th>服装</th><th>表情</th><th>枚数</th><th>サイズ</th><th>variation</th><th>シード</th><th>テスト</th><th></th></tr></thead>
+    <thead><tr><th></th><th>#</th><th>シチュエーション</th><th>服装</th><th>破れ/はだけ</th><th>表情</th><th>枚数</th><th>サイズ</th><th>variation</th><th>シード</th><th>テスト</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
   <div class="toolbar" style="margin-top:8px">
@@ -330,8 +331,11 @@
 <!-- ============ ギャラリー ============ -->
 <main id="tab-gallery">
   <div class="toolbar">
-    <select id="galFolder" style="min-width:220px"></select>
+    <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="galByFolder">フォルダ別に表示</label>
+    <select id="galFolder" style="min-width:220px;display:none"></select>
+    <button class="ghost" id="galDatePrev" title="前日">◀</button>
     <input type="date" id="galDate" style="background:var(--bg2);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:13px">
+    <button class="ghost" id="galDateNext" title="翌日">▶</button>
     <button class="ghost" id="galDateClear">全日付</button>
     <button class="ghost" id="galRefresh">🔄 更新</button>
     <input type="text" id="galSearch" placeholder="ファイル名で絞り込み" style="width:160px">
@@ -339,6 +343,7 @@
     <button class="ghost" id="galCheckAll">全選択</button>
     <button class="ghost" id="galCheckNone">選択解除</button>
     <button class="danger" id="galDeleteSel">選択削除</button>
+    <button class="danger" id="galDeleteNonHires">表示中の非Hiresを削除</button>
     <button class="ghost help-btn" data-help="gallery" title="使い方">❓</button>
     <span class="hint" id="galCount"></span>
   </div>
@@ -401,8 +406,9 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
       settings = await api.get('/api/data/settings');
       $('setJson').value = JSON.stringify(settings, null, 2);
       $('setHint').textContent = 'ディスクから再読込しました';
+      $('setHint').className = 'hint';
       renderSituList(); refreshRecipeTab();
-    } catch (e) { $('setHint').textContent = '再読込エラー: ' + e.message; }
+    } catch (e) { $('setHint').textContent = '再読込エラー: ' + e.message; $('setHint').className = 'hint error'; }
   }
   else if (b.dataset.tab === 'situations') { renderSituList(); if (curSitu) renderSituDetail(); if ($('sTagPromptPanel').style.display !== 'none') renderTagPromptPanel(); }
   else if (b.dataset.tab === 'characters') { renderCharList(); if (curChar) renderCharDetail(); }
@@ -430,14 +436,54 @@ const joinTags = (...parts) => parts.filter(p => p && p.trim()).join(', ');
 function tagCommonPrompt(situ, dict) {
   return joinTags(...(situ.tags || []).map(t => dict[t] || ''));
 }
-function composePrompt(char, outfitKey, situ, variation, faceTags) {
+function composePrompt(char, outfitKey, situ, variation, faceTags, clothesTag) {
   const outfit = char ? (char.outfits[outfitKey] ?? '') : '(キャラ未選択)';
   const sep = settings.useBreak ? '\nBREAK\n' : '\n';   // server.py と同一仕様
   return [
     settings.qualityHeader,
-    joinTags(char ? char.base : '(キャラ未選択)', outfit),
+    joinTags(char ? char.base : '(キャラ未選択)', outfit, clothesTag || ''),
     joinTags(faceTags || '', tagCommonPrompt(situ, tagPrompts), situ.base, variation, settings.commonTail)
   ].filter(b => b && b.trim()).join(sep);
+}
+// ===== 破れ/はだけ (settings.clothesStateTags で自由にキーを追加できる) =====
+// settings.clothesStateTags は { キー: { label: "ComboBoxの表示名", tag: "追加する実タグ" } } の形式。
+// 後方互換: 値が文字列だけの場合は tag として扱い、label はキー名をそのまま使う
+// (例) "torn_bra": { "label": "💥 破れ服(下着あり)", "tag": "torn clothes, nipples, white bra" }
+function clothesStateEntry(key) {
+  if (!key) return null;
+  const raw = settings.clothesStateTags && settings.clothesStateTags[key];
+  if (raw == null) return null;
+  if (typeof raw === 'string') return { label: key, tag: raw };
+  return { label: raw.label || key, tag: raw.tag || '' };
+}
+// 破れ/はだけキー → ComboBox表示ラベル（キーなし/未知のキーにも対応）
+function clothesStateLabel(state) {
+  if (!state) return '⬜ 通常（タグ追加なし）';
+  const e = clothesStateEntry(state);
+  return e ? e.label : `⚠ 未設定のキー: ${state}`;
+}
+// state キー → 服装ブロックに追加するタグ文字列。内容は設定タブの settings.clothesStateTags で編集可能
+function clothesStateTagText(state) {
+  const e = clothesStateEntry(state);
+  return e ? e.tag : '';
+}
+// settings.clothesStateTags の全キーを <option> 一覧に変換（selectedValueと一致するものにselected付与）
+function clothesStateOptionsHtml(selectedValue) {
+  return Object.keys(settings.clothesStateTags || {}).map(k => {
+    const e = clothesStateEntry(k);
+    return `<option value="${k}" title="${(e.tag || '').replace(/"/g, '&quot;')}" ${k === selectedValue ? 'selected' : ''}>${e.label}</option>`;
+  }).join('');
+}
+// 破れ/はだけの状態を解決 (server.py resolve_jobs と同一仕様)
+// variationClothes[行番号](行ごと上書き。'none'=タグなしに強制 / それ以外はキー名) > st.clothesState(stepの既定キー) > ''(タグなし)
+function resolveClothesState(st, varIdx) {
+  const override = st.variationClothes && st.variationClothes[varIdx];
+  if (override) return override === 'none' ? '' : override;
+  return st.clothesState || '';
+}
+// 解決した状態 → 服装ブロックに追加するタグ文字列 (server.py resolve_jobs と同一仕様)
+function resolveClothesTag(st, varIdx) {
+  return clothesStateTagText(resolveClothesState(st, varIdx));
 }
 // step の表情を解決してタグ文字列を返す (server.py resolve_jobs と同一仕様)
 // variationFaces[行番号](行ごと上書き) > st.face(stepごと上書き) > situ.defaultFace
@@ -957,14 +1003,19 @@ $('rSeedDice').onclick = () => { $('rSeed').value = Math.floor(Math.random() * 2
 
 // variationFaces は variations の index をキーにした行別上書きなので、
 // 並べ替え/挿入時は variations 配列と同じ操作を faces 側にも適用してキーがズレないようにする。
-function remapVariationFacesAfter(st, arr) {
-  // arr: variations と同じ長さ・並びの「元のindex（またはnull=新規行）」の配列
-  if (!st.variationFaces || !Object.keys(st.variationFaces).length) return;
-  const next = {};
-  arr.forEach((origIdx, newIdx) => {
-    if (origIdx != null && st.variationFaces[origIdx] !== undefined) next[newIdx] = st.variationFaces[origIdx];
-  });
-  if (Object.keys(next).length) st.variationFaces = next; else delete st.variationFaces;
+// variation 行の並び替え/挿入/削除時に、行ごとの上書き(variationFaces/variationClothes)を新しい行番号へ付け替える
+// arr: variations と同じ長さ・並びの「元のindex（またはnull=新規行）」の配列
+function remapVariationOverridesAfter(st, arr) {
+  const remapOne = key => {
+    if (!st[key] || !Object.keys(st[key]).length) return;
+    const next = {};
+    arr.forEach((origIdx, newIdx) => {
+      if (origIdx != null && st[key][origIdx] !== undefined) next[newIdx] = st[key][origIdx];
+    });
+    if (Object.keys(next).length) st[key] = next; else delete st[key];
+  };
+  remapOne('variationFaces');
+  remapOne('variationClothes');
 }
 function moveSituVariation(situ, st, fromIdx, toIdx) {
   if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= situ.variations.length || toIdx >= situ.variations.length) return;
@@ -973,13 +1024,13 @@ function moveSituVariation(situ, st, fromIdx, toIdx) {
   idxMap.splice(toIdx, 0, movedIdx);
   const [movedVal] = situ.variations.splice(fromIdx, 1);
   situ.variations.splice(toIdx, 0, movedVal);
-  remapVariationFacesAfter(st, idxMap);
+  remapVariationOverridesAfter(st, idxMap);
 }
 function insertSituVariationAt(situ, st, insertIdx) {
   const idxMap = situ.variations.map((_, i) => i);
   idxMap.splice(insertIdx, 0, null);
   situ.variations.splice(insertIdx, 0, '');
-  remapVariationFacesAfter(st, idxMap);
+  remapVariationOverridesAfter(st, idxMap);
 }
 function renderSteps() {
   const r = recipes[curRecipeName]; if (!r) return;
@@ -1009,6 +1060,10 @@ function renderSteps() {
       <td>${String(i + 1).padStart(2, '0')}</td>
       <td><select data-f="situation" style="max-width:320px">${situ ? '' : `<option value="${st.situation}" selected>⚠ ${st.situation}</option>`}${situOpts}</select></td>
       <td><select data-f="outfit">${outfitKeys.map(k => `<option ${k === st.outfit ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
+      <td><select data-f="clothesState" title="服装の破れ/はだけ状態（この step 全体の既定値。服装ブロックの直後にタグを追加。選択肢の中身は設定タブの clothesStateTags で追加・編集できる。🔬で行ごとに個別上書きも可能）">
+          <option value="" ${!st.clothesState ? 'selected' : ''}>⬜ 通常</option>
+          ${clothesStateOptionsHtml(st.clothesState)}
+        </select>${st.variationClothes && Object.keys(st.variationClothes).length ? `<span class="badge" title="🔬で行ごとの破れ/はだけ上書きが${Object.keys(st.variationClothes).length}件設定されています">✂×${Object.keys(st.variationClothes).length}</span>` : ''}</td>
       <td><select data-f="face" title="既定 = シチュエーションの既定の表情">${faceOptions(st.face, true)}</select>${st.variationFaces && Object.keys(st.variationFaces).length ? `<span class="badge" title="🔬で行ごとの表情上書きが${Object.keys(st.variationFaces).length}件設定されています">🎭×${Object.keys(st.variationFaces).length}</span>` : ''}</td>
       <td><input type="number" data-f="count" value="${st.count}" min="1" style="width:64px"></td>
       <td><select data-f="size">${sizeKeys.map(k => `<option ${k === st.size ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
@@ -1026,6 +1081,7 @@ function renderSteps() {
     tr.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
       if (el.dataset.f === 'count') st.count = Math.max(1, parseInt(el.value) || 1);
       else if (el.dataset.f === 'seed') { const n = parseInt(el.value, 10); if (Number.isFinite(n)) st.seed = n; else delete st.seed; }
+      else if (el.dataset.f === 'clothesState') { if (el.value) st.clothesState = el.value; else delete st.clothesState; }
       else {
         st[el.dataset.f] = el.value;
         if (el.dataset.f === 'situation') {
@@ -1064,15 +1120,17 @@ function renderSteps() {
     if (expandedSteps.has(i) && situ) {
       const exTr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 11;
+      td.colSpan = 12;
       td.style.cssText = 'background:var(--bg);padding:8px 12px';
-      let html = `<div class="hint" style="margin-bottom:6px">「${situ.name}」の variation を1行ずつ生成／その場で編集（🧪=_test に確認用／▶=本番フォルダに反映。生成前に situations.json へ自動保存されます）。シードは step のシード設定が使われます。表情はこのレシピの行だけに適用されます（situations.json は変更されません）。</div>`;
+      let html = `<div class="hint" style="margin-bottom:6px">「${situ.name}」の variation を1行ずつ生成／その場で編集（🧪=_test に確認用／▶=本番フォルダに反映。生成前に situations.json へ自動保存されます）。シードは step のシード設定が使われます。表情・破れ/はだけの上書きはこのレシピの行だけに適用されます（situations.json は変更されません）。</div>`;
       html += ' 行左の⠿をドラッグすると並べ替え、➕で行の直前に空行を挿入できます。';
       html += '<table style="width:100%">';
       const fallbackFaceKey = resolveFaceKey(st, situ, -1); // -1: どのvariationFacesにも一致しない → step.face/situ.defaultFace までのフォールバックだけを見る
       const fallbackFaceName = fallbackFaceKey === 'none' ? 'なし' : (faces.find(f => f.id === fallbackFaceKey)?.name || fallbackFaceKey);
+      const fallbackClothesLabel = clothesStateLabel(st.clothesState); // 行で上書きしない場合に使われる、この step の既定
       situ.variations.forEach((v, vi) => {
         const faceSel = (st.variationFaces && st.variationFaces[vi]) || 'inherit';
+        const clothesSel = (st.variationClothes && st.variationClothes[vi]) || 'inherit';
         html += `<tr data-vrow data-vi="${vi}" draggable="true">
           <td style="width:20px;text-align:center;color:var(--fg-dim);cursor:grab;user-select:none" title="ドラッグで並べ替え">⠿</td>
           <td style="width:32px;color:var(--fg-dim)">${String(vi + 1).padStart(2, '0')}</td>
@@ -1084,6 +1142,13 @@ function renderSteps() {
               ${faces.map(f => `<option value="${f.id}" ${f.id === faceSel ? 'selected' : ''}>${f.name}</option>`).join('')}
             </select>
           </td>
+          <td style="width:130px">
+            <select data-vclothes data-vi="${vi}" title="この行だけ破れ/はだけを上書き。「継承」を選ぶとこの行は上書きせず、左のstep側セレクトの設定（現在: ${fallbackClothesLabel}）がそのまま使われる。選択肢の中身は設定タブの clothesStateTags で追加・編集できる">
+              <option value="inherit" ${clothesSel === 'inherit' ? 'selected' : ''} title="この行は上書きしない。今のstep設定 = ${fallbackClothesLabel}">継承</option>
+              <option value="none" ${clothesSel === 'none' ? 'selected' : ''} title="この行だけ強制的にタグ追加なしにする">⬜ 通常</option>
+              ${clothesStateOptionsHtml(clothesSel === 'inherit' || clothesSel === 'none' ? null : clothesSel)}
+            </select>
+          </td>
           <td style="width:80px"><input type="number" data-vcount value="1" min="1" style="width:60px" title="生成枚数"></td>
           <td style="width:230px;white-space:nowrap">
             <button class="ghost" data-vinsert data-vi="${vi}" title="この行の直前に空の variation を挿入">➕</button>
@@ -1093,7 +1158,7 @@ function renderSteps() {
           </td>
         </tr>`;
       });
-      if (!situ.variations.length) html += `<tr><td colspan="6" class="hint">variation がありません（＋で追加）</td></tr>`;
+      if (!situ.variations.length) html += `<tr><td colspan="7" class="hint">variation がありません（＋で追加）</td></tr>`;
       html += '</table>';
       html += `<div class="toolbar" style="margin-top:6px">
         <button class="ghost" data-vadd>＋ variation 追加（末尾）</button>
@@ -1107,12 +1172,18 @@ function renderSteps() {
         else { st.variationFaces = st.variationFaces || {}; st.variationFaces[vi] = el.value; }
         renderSteps();
       });
+      td.querySelectorAll('[data-vclothes]').forEach(el => el.onchange = () => {
+        const vi = +el.dataset.vi;
+        if (el.value === 'inherit') { if (st.variationClothes) delete st.variationClothes[vi]; }
+        else { st.variationClothes = st.variationClothes || {}; st.variationClothes[vi] = el.value; }
+        renderSteps();
+      });
       td.querySelectorAll('[data-vdel]').forEach(btn => btn.onclick = ev => {
         ev.stopPropagation();
         const vi = +btn.dataset.vi;
         const idxMap = situ.variations.map((_, idx) => idx).filter(idx => idx !== vi);
         situ.variations.splice(vi, 1);
-        remapVariationFacesAfter(st, idxMap);
+        remapVariationOverridesAfter(st, idxMap);
         renderSteps();
       });
       td.querySelectorAll('[data-vinsert]').forEach(btn => btn.onclick = ev => {
@@ -1199,7 +1270,7 @@ function updatePreview() {
   const tagNegExtra = tagCommonPrompt(situ, tagNegatives);
   const negAdd = joinTags(situ.negativeExtra || '', tagNegExtra);
   const negExtra = negAdd ? `, ${negAdd}` : '';
-  $('rPreview').textContent = composePrompt(char, st.outfit, situ, v, resolveFaceTags(st, situ))
+  $('rPreview').textContent = composePrompt(char, st.outfit, situ, v, resolveFaceTags(st, situ), resolveClothesTag(st, 0))
     + (situ.notes ? `\n\n※ ${situ.notes}` : '')
     + `\n\n--- negative (${r.negative}${negAdd ? ' + 追加: ' + negAdd : ''}) ---\n`
     + (settings.negativePresets[r.negative] || r.negative) + negExtra;
@@ -1296,6 +1367,13 @@ const HELP = {
     <h3>step 行</h3>
     <ul>
       <li><b>枚数</b>: その step で生成する枚数。variations から cycle/random で選ばれる</li>
+      <li><b>破れ/はだけ</b>: 選択した状態のタグを服装ブロック（キャラbase+服装の直後）に追加するセレクト。ここでの選択は step 全体の既定値で、「途中の行から破れる」ようにしたい場合は 🔬 で行ごとに上書きする。選択肢そのもの（キー・表示名・追加されるタグ）は<b>設定タブ</b>の JSON にある <code>clothesStateTags</code> で自由に追加・編集できる。例:
+        <pre style="margin:4px 0">"clothesStateTags": {
+  "torn":     { "label": "💥 破れ服",         "tag": "torn clothes, nipples" },
+  "torn_bra": { "label": "💥 破れ服(下着あり)", "tag": "torn clothes, nipples, white bra" },
+  "open":     { "label": "👐 はだけ",          "tag": "open clothes, nipples" }
+}</pre>
+        <code>label</code> がレシピ画面のセレクトに表示される名前、<code>tag</code> が選んだ時に実際にプロンプトへ追加される内容。キーを増やせばセレクトの選択肢も自動的に増える（コード側の変更は不要）</li>
       <li><b>variation</b>: cycle（順番）/ random（毎回ランダム）</li>
       <li><b>シード列</b>: 一括（上の設定に従う）/ 固定 / INC（行内+1）/ 乱</li>
     </ul>
@@ -1308,7 +1386,7 @@ const HELP = {
     <h3>ボタン</h3>
     <ul>
       <li><b>🧪</b>(行): その行だけ枚数ぶんテスト生成 → <code>output/作品名/_test/</code></li>
-      <li><b>🔬</b>(行): variation を1行ずつ展開。その場でテキスト編集・追加・削除ができ、🧪/▶ を押すと自動で situations.json に保存してから生成（シチュエーションタブに移動しなくてよい）。各行に表情セレクトがあり、行ごとに表情を上書きできる（例: 前半は悔しがり、後半はメス堕ち）。優先順位は <b>行の表情 &gt; step の表情 &gt; シチュエーションの既定</b>。行の上書きはこのレシピだけに保存され、situations.json 側は変わらない</li>
+      <li><b>🔬</b>(行): variation を1行ずつ展開。その場でテキスト編集・追加・削除ができ、🧪/▶ を押すと自動で situations.json に保存してから生成（シチュエーションタブに移動しなくてよい）。各行に表情セレクト・破れ/はだけセレクトがあり、行ごとに上書きできる（例: 表情は前半は悔しがり、後半はメス堕ち／破れ/はだけは前半は通常のまま、4行目以降だけ破れ服にする、など）。破れ/はだけセレクトの「継承」は「この行では上書きしない＝左のstep側セレクトの設定をそのまま使う」という意味。優先順位は <b>行の上書き &gt; step の設定 &gt; なし</b>。行の上書きはこのレシピだけに保存され、situations.json 側は変わらない</li>
       <li><b>📄 DryRun</b>: 全プロンプト＋シードをプレビュー表示（生成しない）</li>
       <li><b>🔍 API生データ</b>: 直近にWebUIへ送った生リクエストJSON</li>
       <li><b>▶ 本生成</b>: 保存して全 step 生成</li>
@@ -1334,9 +1412,11 @@ const HELP = {
   gallery: `<h2>ギャラリータブ</h2>
     <p><code>output/</code> 配下の生成画像をサムネイル一覧で確認します。</p>
     <ul>
-      <li><b>フォルダ▼ / 日付</b>: 表示する作品フォルダと更新日で絞り込み（既定は当日）。「全日付」で解除</li>
+      <li><b>フォルダ別に表示</b>: 既定はオフ＝全フォルダの画像をまとめて表示。チェックを入れるとフォルダ▼が現れ、1フォルダだけに絞り込める</li>
+      <li><b>フォルダ▼ / 日付</b>: 表示する作品フォルダ（「フォルダ別に表示」時のみ）と更新日で絞り込み（既定は当日）。「全日付」で解除</li>
       <li><b>検索</b>: ファイル名で絞り込み</li>
       <li>サムネイルクリック: 拡大表示（◀/▶ボタン・矢印キー・画像の左右クリックで前後の画像に移動）</li>
+      <li><b>表示中の非Hiresを削除</b>: 現在の絞り込み表示の中から、Hires fix を使わずに生成された画像だけを一括削除（要確認）</li>
     </ul>
     <h3>カードのボタン</h3>
     <ul>
@@ -1444,12 +1524,12 @@ function downloadStripped(url, filename) {
 
 // output/ 配下の画像ファイルを実際に削除する（settings.confirmBeforeDelete が true の場合のみ確認ダイアログを表示）
 // paths: output/ からの相対パスの配列。戻り値: {deleted, errors} または キャンセル/失敗時は null
-async function deleteOutputFiles(paths) {
+async function deleteOutputFiles(paths, alreadyConfirmed) {
   if (!paths.length) return null;
   const msg = paths.length === 1
     ? `このファイルを削除しますか？\n${paths[0]}\n（元に戻せません）`
     : `選択中の ${paths.length} 枚を削除しますか？\n（元に戻せません）`;
-  if (settings?.confirmBeforeDelete && !confirm(msg)) return null;
+  if (!alreadyConfirmed && settings?.confirmBeforeDelete && !confirm(msg)) return null;
   try {
     const res = await api.post('/api/delete-images', { paths });
     if (res.errors?.length) alert(`${res.errors.length} 件の削除に失敗しました:\n` + res.errors.map(e => e.path).join('\n'));
@@ -2232,12 +2312,18 @@ async function loadGallery() {
   }
 }
 
-function renderGallery() {
-  const folder = $('galFolder').value;
+// 現在の フォルダ/検索/日付 絞り込みを適用したエントリ一覧（{path, mtime, hires}）を返す
+// 「フォルダ別に表示」がオフ（既定）の場合は全フォルダのエントリをまとめて返す
+function filteredGalleryEntries() {
+  const byFolder = $('galByFolder').checked;
   const q = $('galSearch').value.toLowerCase();
   const dateFilter = $('galDate').value;  // '' or 'YYYY-MM-DD'
 
-  const entries = (galleryData[folder] || []).filter(e => {
+  const source = byFolder
+    ? (galleryData[$('galFolder').value] || [])
+    : Object.values(galleryData).flat().sort((a, b) => b.mtime - a.mtime);
+
+  return source.filter(e => {
     if (q && !e.path.toLowerCase().includes(q)) return false;
     if (dateFilter) {
       const d = new Date(e.mtime * 1000);
@@ -2246,7 +2332,10 @@ function renderGallery() {
     }
     return true;
   });
+}
 
+function renderGallery() {
+  const entries = filteredGalleryEntries();
   const checked = galCheckedPaths();
   $('galCount').textContent = `${entries.length} 枚`;
   const grid = $('galGrid');
@@ -2329,7 +2418,7 @@ function renderGallery() {
     const capLabel = document.createElement('span');
     capLabel.className = 'hint';
     capLabel.style.cssText = 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0';
-    capLabel.textContent = relPath.split('/').pop();
+    capLabel.textContent = $('galByFolder').checked ? relPath.split('/').pop() : relPath;
     capLabel.title = relPath;
     cap.append(capLabel, trashBtn);
 
@@ -2376,7 +2465,21 @@ $('galFolder').onchange = renderGallery;
 $('galSearch').oninput = renderGallery;
 $('galDate').onchange = renderGallery;
 $('galDateClear').onclick = () => { $('galDate').value = ''; renderGallery(); };
+
+// 日付を1日ずつ前後に移動（空＝全日付の状態から押した場合は今日を起点にする）
+function shiftGalDate(delta) {
+  const cur = $('galDate').value ? new Date($('galDate').value + 'T00:00:00') : new Date();
+  cur.setDate(cur.getDate() + delta);
+  $('galDate').value = `${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}-${String(cur.getDate()).padStart(2,'0')}`;
+  renderGallery();
+}
+$('galDatePrev').onclick = () => shiftGalDate(-1);
+$('galDateNext').onclick = () => shiftGalDate(1);
 $('galRefresh').onclick = loadGallery;
+$('galByFolder').onchange = () => {
+  $('galFolder').style.display = $('galByFolder').checked ? '' : 'none';
+  renderGallery();
+};
 
 $('galCheckAll').onclick = () => {
   $('galGrid').querySelectorAll('[data-path]').forEach(card => {
@@ -2397,14 +2500,33 @@ $('galDeleteSel').onclick = async () => {
   if (res) await loadGallery();
 };
 
+// 現在の絞り込み表示の中から、hires（ハイレゾ修正）を使っていない画像だけを削除する
+$('galDeleteNonHires').onclick = async () => {
+  const paths = filteredGalleryEntries().filter(e => !e.hires).map(e => e.path);
+  if (!paths.length) { alert('表示中に非Hires画像はありません'); return; }
+  // 個別選択なしの一括削除なので confirmBeforeDelete 設定に関わらず必ず確認する
+  if (!confirm(`表示中の非Hires画像 ${paths.length} 枚を削除しますか？\n（元に戻せません）`)) return;
+  const res = await deleteOutputFiles(paths, true);
+  if (res) await loadGallery();
+};
+
 // ============================================================
 // 設定タブ
 // ============================================================
 $('setSave').onclick = async () => {
-  try { settings = JSON.parse($('setJson').value); }
-  catch (e) { $('setHint').textContent = 'JSON エラー: ' + e.message; return; }
-  await api.put('/api/data/settings', settings);
+  let parsed;
+  try { parsed = JSON.parse($('setJson').value); }
+  catch (e) { $('setHint').textContent = 'JSON エラー: ' + e.message; $('setHint').className = 'hint error'; return; }
+  try {
+    await api.put('/api/data/settings', parsed);
+  } catch (e) {
+    $('setHint').textContent = '保存エラー: ' + e.message;
+    $('setHint').className = 'hint error';
+    return;
+  }
+  settings = parsed;
   $('setHint').textContent = '保存しました';
+  $('setHint').className = 'hint';
   status('settings.json を保存しました');
   renderSituList(); renderSteps();
 };
