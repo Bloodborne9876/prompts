@@ -62,21 +62,31 @@
   },
   "outfitTemplates": {
     "normal": "",
-    "torn": "torn clothes",
     "underwear": "white bra, white panties",
-    "nude": "completely nude",
-    "seifuku": "school uniform, pleated skirt, plaid skirt, white collared shirt, short sleeves",
-    "seifuku_torn": "school uniform, pleated skirt, plaid skirt, torn clothes, white collared shirt, short sleeves"
+    "nude": "completely nude"
   },
   "clothesStateTags": {
-    "torn": { "label": "💥 破れ服", "tag": "torn clothes, nipples" },
-    "torn_bra": { "label": "💥 破れ服(下着あり)", "tag": "torn clothes, nipples , white bra" },
-    "open": { "label": "👐 はだけ", "tag": "open clothes, nipples" },
-    "open_bra": { "label": "👐 はだけ(下着あり)", "tag": "open clothes, nipples , white bra" }
+    "torn": {
+      "label": "💥 破れ服",
+      "tag": "torn clothes, nipples"
+    },
+    "torn_bra": {
+      "label": "💥 破れ服(下着あり)",
+      "tag": "torn clothes, nipples , white bra"
+    },
+    "open": {
+      "label": "👐 はだけ",
+      "tag": "open clothes, nipples"
+    },
+    "open_bra": {
+      "label": "👐 はだけ(下着あり)",
+      "tag": "open clothes, nipples , white bra"
+    }
   },
   "editorPort": 8861,
   "tagsDir": "C:\\sd-webui-forge-neo\\extensions\\a1111-sd-webui-tagcomplete\\tags",
   "useBreak": false,
   "confirmBeforeClose": true,
-  "confirmBeforeDelete": false
+  "confirmBeforeDelete": false,
+  "galleryExtraDirs": []
 }

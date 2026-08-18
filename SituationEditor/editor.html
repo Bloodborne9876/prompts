@@ -55,6 +55,12 @@
   .hint.error { color: var(--danger); }
   #welcome { padding: 60px; text-align: center; }
   .badge { background: var(--bg3); border-radius: 10px; padding: 1px 8px; font-size: 11px; color: var(--fg-dim); margin-left: 6px; }
+  .tagchip { display: inline-flex; align-items: center; gap: 4px; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 1px 4px 1px 9px; font-size: 12px; cursor: pointer; color: var(--fg-dim); }
+  .tagchip:hover { border-color: var(--accent); color: var(--fg); }
+  .tagchip.on { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  .tagchip.ex { background: #4a2626; border-color: var(--danger); color: #ffbcbc; }
+  .tagchip .tagchip-hide { opacity: .5; padding: 0 4px; border-radius: 8px; }
+  .tagchip .tagchip-hide:hover { opacity: 1; background: rgba(255,255,255,.15); }
   code.cmd { background: var(--bg3); padding: 2px 8px; border-radius: 4px; user-select: all; }
   .help-modal h2 { font-size: 18px; margin: 0 0 10px; }
   .help-modal h3 { font-size: 14px; margin: 16px 0 4px; color: var(--accent); }
@@ -340,6 +346,7 @@
     <button class="ghost" id="galRefresh">🔄 更新</button>
     <input type="text" id="galSearch" placeholder="ファイル名で絞り込み" style="width:160px">
     <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+    <button class="ghost" id="galTagToggle" title="表示中の画像をタグで絞り込む">🏷 タグ検索</button>
     <button class="ghost" id="galCheckAll">全選択</button>
     <button class="ghost" id="galCheckNone">選択解除</button>
     <button class="danger" id="galDeleteSel">選択削除</button>
@@ -347,12 +354,25 @@
     <button class="ghost help-btn" data-help="gallery" title="使い方">❓</button>
     <span class="hint" id="galCount"></span>
   </div>
+  <div id="galTagPanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="galTagQuery" placeholder="タグ検索：カンマ区切りでAND、-tag で除外（例: 1girl, spread legs, -loli）" style="flex:1;min-width:260px">
+      <button class="ghost" id="galTagClear" title="絞り込みを解除">✕ クリア</button>
+      <button class="ghost" id="galTagReindex" title="タグインデックスを作り直す（更新しても反映されないときに）">♻ 再構築</button>
+    </div>
+    <div id="galTagCloud" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;max-height:110px;overflow-y:auto"></div>
+    <div class="hint" style="margin-top:4px">タグクリック: 1回目=含む(AND) → 2回目=除外 → 3回目=解除。チップの✕でそのタグを常時非表示（best quality 等を雲から隠す）、下の「非表示タグ」欄で管理。</div>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
+      <label class="hint" style="flex-shrink:0">非表示タグ（雲に出さない）:</label>
+      <input type="text" id="galTagHidden" placeholder="カンマ区切り（例: best quality, score_7, masterpiece）" style="flex:1">
+    </div>
+  </div>
   <div id="galGrid" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"></div>
 </main>
 
 <!-- ============ 設定 ============ -->
 <main id="tab-settings">
-  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除）。</p>
+  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除 / <code>galleryExtraDirs</code>: ギャラリータブに <code>output/</code> 以外のフォルダも表示する。<code>[{"name": "表示名", "path": "C:\\path\\to\\dir"}, ...]</code> の形式。保存後は再読み込み不要、ギャラリータブの「更新」で反映）。</p>
   <div class="toolbar"><button class="primary" id="setSave">保存</button><span class="hint" id="setHint"></span></div>
   <textarea id="setJson" rows="30" spellcheck="false" style="font-size:12px"></textarea>
 </main>
@@ -1410,13 +1430,20 @@ const HELP = {
     <p>2回目以降は<b>前回プロンプトとの差分（今回追加・変更したタグ）だけを自動採用</b>します。ベースから数タグ足して育てる作業向け。モーダル上部の「全採用 / 全除外 / 差分のみ」で切替できます。</p>`,
 
   gallery: `<h2>ギャラリータブ</h2>
-    <p><code>output/</code> 配下の生成画像をサムネイル一覧で確認します。</p>
+    <p><code>output/</code> 配下の生成画像をサムネイル一覧で確認します。設定タブの <code>galleryExtraDirs</code>（例: <code>[{"name": "旧作", "path": "D:\\\\old_output"}]</code>）に追加すると、output/ 以外のフォルダも横断して表示できる（フォルダ選択には <code>[名前] フォルダ名</code> の形で並ぶ）。</p>
     <ul>
       <li><b>フォルダ別に表示</b>: 既定はオフ＝全フォルダの画像をまとめて表示。チェックを入れるとフォルダ▼が現れ、1フォルダだけに絞り込める</li>
       <li><b>フォルダ▼ / 日付</b>: 表示する作品フォルダ（「フォルダ別に表示」時のみ）と更新日で絞り込み（既定は当日）。「全日付」で解除</li>
       <li><b>検索</b>: ファイル名で絞り込み</li>
       <li>サムネイルクリック: 拡大表示（◀/▶ボタン・矢印キー・画像の左右クリックで前後の画像に移動）</li>
       <li><b>表示中の非Hiresを削除</b>: 現在の絞り込み表示の中から、Hires fix を使わずに生成された画像だけを一括削除（要確認）</li>
+    </ul>
+    <h3>🏷 タグ検索（常用ではないので既定は非表示。ボタンで開閉）</h3>
+    <p>フォルダ/日付/ファイル名で絞り込んだ「表示中」の画像だけが対象（output/ 全体は毎回走査しない）。PNG のプロンプトから抽出したタグは <code>output/.gallery_index.json</code> にキャッシュされ、次回以降は変更のあった画像だけ読み直す。反映がおかしい時だけ「♻ 再構築」でキャッシュを作り直す。</p>
+    <ul>
+      <li><b>タグ雲</b>: 表示中の画像で出現数の多いタグ順に一覧表示。クリックで 1回目=含む(AND) → 2回目=除外(-tag) → 3回目=解除</li>
+      <li><b>検索欄</b>: <code>a, b, -c</code> のようにカンマ区切りで直接入力も可（含む=AND、<code>-tag</code>/<code>!tag</code>=除外）。チップ操作と検索欄は連動</li>
+      <li><b>チップの✕ / 非表示タグ欄</b>: <code>best quality</code> のように常にほぼ全部の画像に付いているタグはタグ雲に出しても邪魔なので、常時非表示に登録できる（ブラウザに保存、初回は品質ヘッダのタグを自動で非表示化）</li>
     </ul>
     <h3>カードのボタン</h3>
     <ul>
@@ -1453,9 +1480,9 @@ document.addEventListener('click', e => {
 // サーバーへ生成を依頼し、進捗をポーリングして結果カードを表示する
 const fmtEta = s => s == null ? '' : ` 残り目安 ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
-function showParamsModal(imgUrl) {
-  // /output/... から output/ 以下の相対パスを取り出す
-  const path = imgUrl.replace(/^\/output\//, '').replace(/\?.*$/, '');
+// path: ルート (output または galleryExtraDirs) 以下の相対パス、src: 'output' | 'ext0' 等
+function showParamsModal(path, src) {
+  src = src || 'output';
   const ov = document.createElement('div');
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.80);z-index:150;display:flex;align-items:center;justify-content:center';
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
@@ -1470,7 +1497,7 @@ function showParamsModal(imgUrl) {
   ov.appendChild(box);
   document.body.appendChild(ov);
 
-  api.get('/api/imageinfo?path=' + encodeURIComponent(path)).then(info => {
+  api.get('/api/imageinfo?path=' + encodeURIComponent(path) + '&src=' + encodeURIComponent(src)).then(info => {
     const params = info.parameters || '(パラメータなし)';
     // "Negative prompt:" で分割して色分け表示
     const posEnd = params.indexOf('\nNegative prompt:');
@@ -1522,16 +1549,18 @@ function downloadStripped(url, filename) {
   im.src = url;
 }
 
-// output/ 配下の画像ファイルを実際に削除する（settings.confirmBeforeDelete が true の場合のみ確認ダイアログを表示）
-// paths: output/ からの相対パスの配列。戻り値: {deleted, errors} または キャンセル/失敗時は null
+// 画像ファイルを実際に削除する（settings.confirmBeforeDelete が true の場合のみ確認ダイアログを表示）
+// paths: 相対パス文字列（output ルート扱い）または {src, path} オブジェクトの配列
+// 戻り値: {deleted, errors} または キャンセル/失敗時は null
 async function deleteOutputFiles(paths, alreadyConfirmed) {
   if (!paths.length) return null;
-  const msg = paths.length === 1
-    ? `このファイルを削除しますか？\n${paths[0]}\n（元に戻せません）`
-    : `選択中の ${paths.length} 枚を削除しますか？\n（元に戻せません）`;
+  const items = paths.map(p => typeof p === 'string' ? { src: 'output', path: p } : p);
+  const msg = items.length === 1
+    ? `このファイルを削除しますか？\n${items[0].path}\n（元に戻せません）`
+    : `選択中の ${items.length} 枚を削除しますか？\n（元に戻せません）`;
   if (!alreadyConfirmed && settings?.confirmBeforeDelete && !confirm(msg)) return null;
   try {
-    const res = await api.post('/api/delete-images', { paths });
+    const res = await api.post('/api/delete-images', { items });
     if (res.errors?.length) alert(`${res.errors.length} 件の削除に失敗しました:\n` + res.errors.map(e => e.path).join('\n'));
     return res;
   } catch (e) {
@@ -1561,7 +1590,7 @@ function addResultCard(img, anchor, mode) {
   infoBtn.title = 'プロンプト・パラメータを表示';
   infoBtn.textContent = '🔍';
   infoBtn.style.cssText = btnBase + ';top:10px;right:10px';
-  infoBtn.onclick = () => showParamsModal(img.url);
+  infoBtn.onclick = () => showParamsModal(img.url.replace(/^\/output\//, ''), 'output');
   card.appendChild(infoBtn);
 
   // シード反映ボタン（サムネイル右上に重ねる）
@@ -2289,7 +2318,7 @@ function openSituWizard(promptStr, opts = {}) {
 // ============================================================
 // ギャラリータブ
 // ============================================================
-let galleryData = {};  // { folderName: [{path, mtime}, ...] }
+let galleryData = {};  // { folderName: [{path, mtime, hires, tags}, ...] }
 
 // 今日の日付を YYYY-MM-DD で返す
 function todayStr() {
@@ -2297,24 +2326,25 @@ function todayStr() {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 
-async function loadGallery() {
+async function loadGallery(rebuild) {
   try {
-    galleryData = await api.get('/api/gallery');
+    galleryData = await api.get('/api/gallery' + (rebuild ? '?rebuild=1' : ''));
     const sel = $('galFolder');
     const prev = sel.value;
     sel.innerHTML = Object.keys(galleryData).map(k =>
       `<option ${k === prev ? 'selected' : ''}>${k}</option>`
     ).join('');
     if (!sel.value && Object.keys(galleryData).length) sel.value = Object.keys(galleryData)[0];
-    renderGallery();
+    refreshGalleryView();
   } catch (e) {
     $('galCount').textContent = 'エラー: ' + e.message;
   }
 }
 
-// 現在の フォルダ/検索/日付 絞り込みを適用したエントリ一覧（{path, mtime, hires}）を返す
+// 現在の フォルダ/検索/日付 絞り込みを適用したエントリ一覧（{path, mtime, hires, tags}）を返す
+// タグ絞り込みより手前の「表示範囲」。タグ雲の集計元にもなる
 // 「フォルダ別に表示」がオフ（既定）の場合は全フォルダのエントリをまとめて返す
-function filteredGalleryEntries() {
+function baseGalleryEntries() {
   const byFolder = $('galByFolder').checked;
   const q = $('galSearch').value.toLowerCase();
   const dateFilter = $('galDate').value;  // '' or 'YYYY-MM-DD'
@@ -2334,22 +2364,158 @@ function filteredGalleryEntries() {
   });
 }
 
+// ============================================================
+// ギャラリー タグ検索（表示中の画像だけが対象。全件インデックスの走査はしない）
+// ============================================================
+const galTag = { inc: new Set(), exc: new Set() };
+const GAL_HIDDEN_TAGS_KEY = 'situGalHiddenTags';
+let galHiddenTags = null;  // 遅延初期化（settings 読み込み後に使う）
+
+// タグ雲に出さない「常時使うタグ」の集合。localStorage に保存が無ければ
+// qualityHeader（例: best quality, score_7）を初期値にする
+function getGalHiddenTags() {
+  if (galHiddenTags) return galHiddenTags;
+  try {
+    const raw = localStorage.getItem(GAL_HIDDEN_TAGS_KEY);
+    if (raw !== null) { galHiddenTags = new Set(JSON.parse(raw)); return galHiddenTags; }
+  } catch {}
+  galHiddenTags = new Set(splitTags(settings?.qualityHeader || '').map(normTag).filter(Boolean));
+  return galHiddenTags;
+}
+function saveGalHiddenTags() {
+  try { localStorage.setItem(GAL_HIDDEN_TAGS_KEY, JSON.stringify([...getGalHiddenTags()])); } catch {}
+}
+
+// "a, b, -c" -> {inc:Set(a,b), exc:Set(c)}（`-` `!` どちらでも除外にできる）
+function parseGalTagQuery(q) {
+  const inc = new Set(), exc = new Set();
+  for (const part of (q || '').split(',')) {
+    const t = part.trim();
+    if (!t) continue;
+    const term = normTag(t.replace(/^[-!]\s*/, ''));
+    if (!term) continue;
+    if (/^[-!]/.test(t)) exc.add(term); else inc.add(term);
+  }
+  return { inc, exc };
+}
+
+// entry.tags を結合したテキストの中に term（正規化済み）が単語境界つきで含まれるか
+// サーバー側 normalize_tag / has_tag と同じ仕様（コード側にも明記の通り揃える）
+function galHasTag(tagsJoined, term) {
+  term = normTag(term);
+  if (!term) return false;
+  const pat = term.split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  return new RegExp(`(?<![a-z0-9])${pat}(?![a-z0-9])`, 'i').test(tagsJoined);
+}
+
+// baseGalleryEntries() にタグ含む/除くを適用
+function filteredGalleryEntries() {
+  const base = baseGalleryEntries();
+  if (!galTag.inc.size && !galTag.exc.size) return base;
+  return base.filter(e => {
+    const text = (e.tags || []).join(', ');
+    if (galTag.inc.size && ![...galTag.inc].every(t => galHasTag(text, t))) return false;
+    if (galTag.exc.size && [...galTag.exc].some(t => galHasTag(text, t))) return false;
+    return true;
+  });
+}
+
+// チップ操作 -> 検索文字列（手入力した条件はチップに戻さず文字列のまま使う）
+function syncGalTagQueryInput() {
+  const parts = [...galTag.inc].concat([...galTag.exc].map(t => '-' + t));
+  $('galTagQuery').value = parts.join(', ');
+}
+
+// 表示範囲（baseGalleryEntries）内でのタグ出現数を集計（非表示タグは除く）
+function galTagCounts(entries) {
+  const hidden = getGalHiddenTags();
+  const counts = new Map();
+  for (const e of entries) {
+    for (const t of (e.tags || [])) {
+      if (hidden.has(t)) continue;
+      counts.set(t, (counts.get(t) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+// タグ雲を描画（1クリック目=含む(AND) → 2クリック目=除外 → 3クリック目=解除、チップの✕で常時非表示に追加）
+function renderGalTagCloud() {
+  if ($('galTagPanel').style.display === 'none') return;  // 非表示中は計算しない
+  const cloud = $('galTagCloud');
+  cloud.innerHTML = '';
+  const top = galTagCounts(baseGalleryEntries()).slice(0, 80);
+  if (!top.length) {
+    cloud.innerHTML = '<span class="hint">表示中の画像にタグ情報がありません</span>';
+  } else {
+    top.forEach(([tag, n]) => {
+      const chip = document.createElement('span');
+      chip.className = 'tagchip' + (galTag.inc.has(tag) ? ' on' : galTag.exc.has(tag) ? ' ex' : '');
+      chip.title = `クリックで絞り込み（${n}枚）`;
+      const label = document.createElement('span');
+      label.textContent = tag;
+      const count = document.createElement('span');
+      count.style.opacity = '.6';
+      count.textContent = n;
+      const hideBtn = document.createElement('span');
+      hideBtn.className = 'tagchip-hide';
+      hideBtn.textContent = '✕';
+      hideBtn.title = 'このタグを常時非表示にする（雲に出さない）';
+      hideBtn.onclick = ev => {
+        ev.stopPropagation();
+        getGalHiddenTags().add(tag);
+        saveGalHiddenTags();
+        galTag.inc.delete(tag); galTag.exc.delete(tag);
+        syncGalTagQueryInput();
+        syncGalHiddenInput();
+        renderGalTagCloud();
+        renderGallery();
+      };
+      chip.append(label, count, hideBtn);
+      chip.onclick = () => {
+        if (galTag.inc.has(tag)) { galTag.inc.delete(tag); galTag.exc.add(tag); }
+        else if (galTag.exc.has(tag)) { galTag.exc.delete(tag); }
+        else { galTag.inc.add(tag); }
+        syncGalTagQueryInput();
+        renderGalTagCloud();
+        renderGallery();
+      };
+      cloud.appendChild(chip);
+    });
+  }
+  syncGalHiddenInput();
+}
+
+function syncGalHiddenInput() {
+  $('galTagHidden').value = [...getGalHiddenTags()].sort().join(', ');
+}
+
+// フォルダ/検索/日付が変わった時用: タグ雲を計算し直してからグリッドを再描画
+function refreshGalleryView() {
+  renderGalTagCloud();
+  renderGallery();
+}
+
 function renderGallery() {
   const entries = filteredGalleryEntries();
-  const checked = galCheckedPaths();
+  const checked = new Set(galCheckedItems().map(it => it.src + ' ' + it.path));
   $('galCount').textContent = `${entries.length} 枚`;
   const grid = $('galGrid');
   grid.innerHTML = '';
 
   const btnBase = 'position:absolute;background:rgba(0,0,0,.65);border:none;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:14px;line-height:1';
 
-  entries.forEach(({ path: relPath }) => {
-    const url = '/output/' + relPath;
-    const bustUrl = url + '?t=' + Date.now();
+  entries.forEach(({ path: relPath, src }) => {
+    src = src || 'output';
+    const url = src === 'output'
+      ? '/output/' + relPath
+      : '/api/gallery-file?src=' + encodeURIComponent(src) + '&path=' + encodeURIComponent(relPath);
+    const bustUrl = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
 
     const card = document.createElement('div');
     card.style.cssText = 'width:200px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:6px;position:relative;flex-shrink:0';
     card.dataset.path = relPath;
+    card.dataset.src = src;
 
     const im = document.createElement('img');
     im.src = bustUrl; im.loading = 'lazy';
@@ -2361,7 +2527,7 @@ function renderGallery() {
 
     // チェックボックス（左上）
     const cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.checked = checked.has(relPath);
+    cb.type = 'checkbox'; cb.checked = checked.has(src + ' ' + relPath);
     cb.style.cssText = 'position:absolute;top:10px;left:10px;width:18px;height:18px;cursor:pointer;accent-color:var(--accent)';
     cb.onchange = () => card.style.outline = cb.checked ? '2px solid var(--accent)' : '';
     if (cb.checked) card.style.outline = '2px solid var(--accent)';
@@ -2370,7 +2536,7 @@ function renderGallery() {
     const infoBtn = document.createElement('button');
     infoBtn.title = 'プロンプト・パラメータを表示'; infoBtn.textContent = '🔍';
     infoBtn.style.cssText = btnBase + ';top:10px;right:10px';
-    infoBtn.onclick = () => showParamsModal(url);
+    infoBtn.onclick = () => showParamsModal(relPath, src);
 
     // ➕ フリータブに送る（🔍の左）
     const sendBtn = document.createElement('button');
@@ -2378,7 +2544,7 @@ function renderGallery() {
     sendBtn.style.cssText = btnBase + ';top:10px;right:42px';
     sendBtn.onclick = async () => {
       sendBtn.textContent = '⏳';
-      try { await sendToFree(url); sendBtn.textContent = '✓'; setTimeout(() => { sendBtn.textContent = '➕'; }, 1500); }
+      try { await sendToFree(relPath, src); sendBtn.textContent = '✓'; setTimeout(() => { sendBtn.textContent = '➕'; }, 1500); }
       catch (e) { sendBtn.textContent = '⚠'; setTimeout(() => { sendBtn.textContent = '➕'; }, 2000); }
     };
 
@@ -2389,8 +2555,7 @@ function renderGallery() {
     situBtn.onclick = async () => {
       situBtn.textContent = '⏳';
       try {
-        const p = url.replace(/^\/output\//, '').replace(/\?.*$/, '');
-        const info = await api.get('/api/imageinfo?path=' + encodeURIComponent(p));
+        const info = await api.get('/api/imageinfo?path=' + encodeURIComponent(relPath) + '&src=' + encodeURIComponent(src));
         const { pos, seed } = parseInfotext(info.parameters);
         situBtn.textContent = '📝';
         openSituWizard(pos, { seed });
@@ -2409,7 +2574,7 @@ function renderGallery() {
     trashBtn.className = 'danger';
     trashBtn.style.cssText = 'padding:0 6px;font-size:12px;flex-shrink:0';
     trashBtn.onclick = async () => {
-      const res = await deleteOutputFiles([relPath]);
+      const res = await deleteOutputFiles([{ src, path: relPath }]);
       if (res && !res.errors?.length) { card.remove(); loadGallery(); }
     };
 
@@ -2427,14 +2592,14 @@ function renderGallery() {
   });
 }
 
-// 現在チェックされているパスの Set を返す
-function galCheckedPaths() {
-  const s = new Set();
+// 現在チェックされている {src, path} の配列を返す
+function galCheckedItems() {
+  const items = [];
   $('galGrid').querySelectorAll('[data-path]').forEach(card => {
     const cb = card.querySelector('input[type=checkbox]');
-    if (cb?.checked) s.add(card.dataset.path);
+    if (cb?.checked) items.push({ src: card.dataset.src, path: card.dataset.path });
   });
-  return s;
+  return items;
 }
 
 // PNG infotext (parameters) を ポジ/ネガ/seed に分解
@@ -2448,9 +2613,8 @@ function parseInfotext(params) {
   return { pos, neg, seed: seedMatch ? seedMatch[1] : null };
 }
 
-async function sendToFree(imgUrl) {
-  const path = imgUrl.replace(/^\/output\//, '').replace(/\?.*$/, '');
-  const info = await api.get('/api/imageinfo?path=' + encodeURIComponent(path));
+async function sendToFree(path, src) {
+  const info = await api.get('/api/imageinfo?path=' + encodeURIComponent(path) + '&src=' + encodeURIComponent(src || 'output'));
   const { pos, neg, seed } = parseInfotext(info.parameters);
   if (pos) $('frPrompt').value = pos;
   if (neg) $('frNeg').value = neg;
@@ -2461,25 +2625,57 @@ async function sendToFree(imgUrl) {
 // デフォルトを今日に設定
 $('galDate').value = todayStr();
 
-$('galFolder').onchange = renderGallery;
-$('galSearch').oninput = renderGallery;
-$('galDate').onchange = renderGallery;
-$('galDateClear').onclick = () => { $('galDate').value = ''; renderGallery(); };
+$('galFolder').onchange = refreshGalleryView;
+$('galSearch').oninput = refreshGalleryView;
+$('galDate').onchange = refreshGalleryView;
+$('galDateClear').onclick = () => { $('galDate').value = ''; refreshGalleryView(); };
 
 // 日付を1日ずつ前後に移動（空＝全日付の状態から押した場合は今日を起点にする）
 function shiftGalDate(delta) {
   const cur = $('galDate').value ? new Date($('galDate').value + 'T00:00:00') : new Date();
   cur.setDate(cur.getDate() + delta);
   $('galDate').value = `${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}-${String(cur.getDate()).padStart(2,'0')}`;
-  renderGallery();
+  refreshGalleryView();
 }
 $('galDatePrev').onclick = () => shiftGalDate(-1);
 $('galDateNext').onclick = () => shiftGalDate(1);
-$('galRefresh').onclick = loadGallery;
+$('galRefresh').onclick = () => loadGallery();
 $('galByFolder').onchange = () => {
   $('galFolder').style.display = $('galByFolder').checked ? '' : 'none';
+  refreshGalleryView();
+};
+
+// タグ検索パネル（常用ではないので既定は非表示。トグルで開いたときだけ雲を計算する）
+$('galTagToggle').onclick = () => {
+  const panel = $('galTagPanel');
+  const show = panel.style.display === 'none';
+  panel.style.display = show ? '' : 'none';
+  if (show) renderGalTagCloud();
+};
+$('galTagQuery').oninput = () => {
+  const { inc, exc } = parseGalTagQuery($('galTagQuery').value);
+  galTag.inc = inc; galTag.exc = exc;
+  renderGalTagCloud();
   renderGallery();
 };
+$('galTagClear').onclick = () => {
+  galTag.inc.clear(); galTag.exc.clear();
+  $('galTagQuery').value = '';
+  renderGalTagCloud();
+  renderGallery();
+};
+$('galTagReindex').onclick = async () => {
+  const btn = $('galTagReindex');
+  btn.disabled = true; btn.textContent = '⏳ 再構築中...';
+  try { await loadGallery(true); }
+  finally { btn.disabled = false; btn.textContent = '♻ 再構築'; }
+};
+$('galTagHidden').addEventListener('change', () => {
+  galHiddenTags = new Set(splitTags($('galTagHidden').value).map(normTag).filter(Boolean));
+  saveGalHiddenTags();
+  renderGalTagCloud();
+  renderGallery();
+});
 
 $('galCheckAll').onclick = () => {
   $('galGrid').querySelectorAll('[data-path]').forEach(card => {
@@ -2494,19 +2690,19 @@ $('galCheckNone').onclick = () => {
   });
 };
 $('galDeleteSel').onclick = async () => {
-  const paths = [...galCheckedPaths()];
-  if (!paths.length) { alert('削除する画像を選択してください'); return; }
-  const res = await deleteOutputFiles(paths);
+  const items = galCheckedItems();
+  if (!items.length) { alert('削除する画像を選択してください'); return; }
+  const res = await deleteOutputFiles(items);
   if (res) await loadGallery();
 };
 
 // 現在の絞り込み表示の中から、hires（ハイレゾ修正）を使っていない画像だけを削除する
 $('galDeleteNonHires').onclick = async () => {
-  const paths = filteredGalleryEntries().filter(e => !e.hires).map(e => e.path);
-  if (!paths.length) { alert('表示中に非Hires画像はありません'); return; }
+  const items = filteredGalleryEntries().filter(e => !e.hires).map(e => ({ src: e.src || 'output', path: e.path }));
+  if (!items.length) { alert('表示中に非Hires画像はありません'); return; }
   // 個別選択なしの一括削除なので confirmBeforeDelete 設定に関わらず必ず確認する
-  if (!confirm(`表示中の非Hires画像 ${paths.length} 枚を削除しますか？\n（元に戻せません）`)) return;
-  const res = await deleteOutputFiles(paths, true);
+  if (!confirm(`表示中の非Hires画像 ${items.length} 枚を削除しますか？\n（元に戻せません）`)) return;
+  const res = await deleteOutputFiles(items, true);
   if (res) await loadGallery();
 };
 

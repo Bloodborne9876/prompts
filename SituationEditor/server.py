@@ -42,7 +42,8 @@ app = FastAPI(title="SituationEditor")
 async def no_cache(request, call_next):
     # テスト生成は同名ファイルに上書きするため、/output と editor.html はキャッシュさせない
     resp = await call_next(request)
-    if request.url.path.startswith("/output/") or request.url.path == "/":
+    if (request.url.path.startswith("/output/") or request.url.path == "/"
+            or request.url.path == "/api/gallery-file"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -580,44 +581,184 @@ def api_last_request():
     return LAST_REQUEST
 
 
-def _is_hires_png(p: Path) -> bool:
-    # infotext (PNG の parameters テキストチャンク) に "Hires upscale:" があれば hires 生成とみなす。
-    # pixel データはロードしないので open() のみで十分軽量。
+# ---------------------------------------------------------------- ギャラリー タグインデックス
+# PNG の parameters (ポジティブプロンプト) から hires 判定とタグ配列を抽出してキャッシュする。
+# 実体は output/.gallery_index.json。mtime 差分の画像だけ PNG を開き直すので、
+# 大量の生成物があってもギャラリー表示は軽い（毎回全PNGをopenしていた旧実装からの改善）。
+GALLERY_INDEX_FILE = OUTPUT_DIR / ".gallery_index.json"
+_GAL_INDEX: dict = {}          # "src:相対パス" -> {"m": mtime_ns, "hires": bool, "tags": [...]}
+_GAL_INDEX_LOADED = False
+_GAL_INDEX_LOCK = threading.Lock()
+
+
+def gallery_roots(settings: dict = None) -> list:
+    """ギャラリーが走査するルート一覧を返す。既定の output/ に加え、
+    settings.json の galleryExtraDirs (`[{"name": ..., "path": ...}, ...]`) で
+    追加フォルダを設定できる。src はエントリ識別用の一意キー"""
+    settings = settings if settings is not None else load_settings()
+    roots = [{"src": "output", "label": "output", "dir": OUTPUT_DIR}]
+    for i, extra in enumerate(settings.get("galleryExtraDirs", []) or []):
+        path = (extra or {}).get("path")
+        if not path:
+            continue
+        d = Path(path)
+        if not d.is_dir():
+            continue
+        label = (extra or {}).get("name") or d.name
+        roots.append({"src": f"ext{i}", "label": label, "dir": d})
+    return roots
+
+
+def gallery_root_by_src(src: str, settings: dict = None):
+    for r in gallery_roots(settings):
+        if r["src"] == src:
+            return r
+    return None
+
+_TAG_WEIGHT_RE = re.compile(r":\s*-?\d+(?:\.\d+)?\s*$")
+
+
+def _read_png_meta(p: Path) -> tuple:
+    """PNG を1回だけ開き、(ポジティブプロンプト, hires かどうか) を返す"""
     try:
         with Image.open(p) as img:
             params = img.info.get("parameters", "")
-        return "Hires upscale:" in params
     except Exception:
-        return False
+        return None, False
+    if not params:
+        return None, False
+    pos = re.split(r"\n\s*Negative prompt\s*:", params, maxsplit=1)[0]
+    return pos, "Hires upscale:" in params
+
+
+def normalize_tag(raw: str) -> str:
+    """`(spread pussy:1.2)` `spread_pussy` `[a|b]` の表記ゆれを吸収して素のタグ名にする"""
+    t = raw.strip()
+    if not t or t.startswith("<"):        # <lora:foo:0.8> はタグではない
+        return ""
+    t = re.sub(r"[()\[\]{}\\|]", " ", t.replace("_", " "))
+    t = _TAG_WEIGHT_RE.sub("", t.strip())
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def extract_tags(prompt: str) -> list:
+    """プロンプト文字列 -> 正規化済みタグ配列（重複は落とし、出現順は保つ）"""
+    out, seen = [], set()
+    for part in re.split(r"[,\n]+|\bBREAK\b", prompt):
+        t = normalize_tag(part)
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+def _load_gallery_index():
+    global _GAL_INDEX_LOADED
+    if _GAL_INDEX_LOADED:
+        return
+    _GAL_INDEX_LOADED = True
+    try:
+        _GAL_INDEX.update(json.loads(GALLERY_INDEX_FILE.read_text(encoding="utf-8")))
+    except Exception:
+        pass                              # 壊れていても作り直せるだけなので黙って捨てる
+
+
+def _save_gallery_index():
+    try:
+        GALLERY_INDEX_FILE.write_text(json.dumps(_GAL_INDEX, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def ensure_gallery_index(rebuild: bool = False, settings: dict = None) -> None:
+    """output/ + 追加フォルダ配下を走査してタグインデックスを最新化する（差分が無ければ stat() だけ）"""
+    roots = gallery_roots(settings)
+    with _GAL_INDEX_LOCK:
+        _load_gallery_index()
+        if rebuild:
+            _GAL_INDEX.clear()
+        seen, changed = set(), False
+        for root in roots:
+            root_dir = root["dir"]
+            for folder in root_dir.iterdir():
+                if not folder.is_dir():
+                    continue
+                for p in folder.rglob("*.png"):
+                    key = root["src"] + ":" + p.relative_to(root_dir).as_posix()
+                    seen.add(key)
+                    try:
+                        m = p.stat().st_mtime_ns
+                    except OSError:
+                        continue
+                    e = _GAL_INDEX.get(key)
+                    if e and e.get("m") == m:
+                        continue
+                    pos, hires = _read_png_meta(p)
+                    _GAL_INDEX[key] = {"m": m, "hires": hires, "tags": extract_tags(pos) if pos else []}
+                    changed = True
+        stale = [k for k in _GAL_INDEX if k not in seen]
+        for k in stale:
+            del _GAL_INDEX[k]
+        if changed or stale:
+            _save_gallery_index()
 
 
 @app.get("/api/gallery")
-def api_gallery():
+def api_gallery(rebuild: int = 0):
+    settings = load_settings()
+    roots = gallery_roots(settings)
+    ensure_gallery_index(bool(rebuild), settings)
     result = {}
-    for folder in sorted(OUTPUT_DIR.iterdir()):
-        if not folder.is_dir():
-            continue
-        entries = []
-        for p in sorted(folder.rglob("*.png")):
-            entries.append({
-                "path": p.relative_to(OUTPUT_DIR).as_posix(),
-                "mtime": int(p.stat().st_mtime),
-                "hires": _is_hires_png(p),
-            })
-        if entries:
-            result[folder.name] = entries
+    for root in roots:
+        root_dir = root["dir"]
+        # 既定の output/ はフォルダ名をそのまま使う（既存のギャラリー選択と互換）。
+        # 追加フォルダはラベルを前置してキー衝突を避ける
+        prefix = "" if root["src"] == "output" else f"[{root['label']}] "
+        for folder in sorted(root_dir.iterdir()):
+            if not folder.is_dir():
+                continue
+            entries = []
+            for p in sorted(folder.rglob("*.png")):
+                key = p.relative_to(root_dir).as_posix()
+                idx_key = root["src"] + ":" + key
+                e = _GAL_INDEX.get(idx_key, {})
+                entries.append({
+                    "src": root["src"],
+                    "path": key,
+                    "mtime": int(p.stat().st_mtime),
+                    "hires": e.get("hires", False),
+                    "tags": e.get("tags", []),
+                })
+            if entries:
+                result[prefix + folder.name] = entries
     return result
+
+
+def _resolve_gallery_path(src: str, rel: str) -> Path:
+    """src ("output" または "ext0" 等) + 相対パスから、ルート配下に収まっていることを
+    確認した上で絶対パスを返す。範囲外や未知の src は例外を投げる"""
+    root = gallery_root_by_src(src or "output")
+    if root is None:
+        raise HTTPException(400, f"不正な src: {src}")
+    root_dir = root["dir"].resolve()
+    target = (root["dir"] / Path(rel)).resolve()
+    if not str(target).startswith(str(root_dir)):
+        raise HTTPException(403, "アクセス禁止")
+    return target
 
 
 @app.post("/api/delete-images")
 def api_delete_images(body: dict = Body(...)):
-    paths = body.get("paths", [])
+    # items: [{"src": "output"|"ext0"..., "path": "..."}, ...]。
+    # 旧形式の paths (output/ 直下の相対パスのみ) も後方互換で受け付ける
+    items = body.get("items")
+    if items is None:
+        items = [{"src": "output", "path": p} for p in body.get("paths", [])]
     deleted, errors = [], []
-    for rel in paths:
-        target = (OUTPUT_DIR / Path(rel)).resolve()
+    for it in items:
+        src, rel = it.get("src", "output"), it.get("path")
         try:
-            if not str(target).startswith(str(OUTPUT_DIR.resolve())):
-                raise ValueError("禁止パス")
+            target = _resolve_gallery_path(src, rel)
             if target.exists():
                 target.unlink()
             deleted.append(rel)
@@ -627,16 +768,10 @@ def api_delete_images(body: dict = Body(...)):
 
 
 @app.get("/api/imageinfo")
-def api_imageinfo(path: str):
-    # path は output/ 以下の相対パス (例: "_free/20260621_081251/free_001.png")
-    target = OUTPUT_DIR / Path(path)
-    try:
-        target = target.resolve()
-        OUTPUT_DIR.resolve()
-    except Exception:
-        raise HTTPException(400, "パスが不正です")
-    if not str(target).startswith(str(OUTPUT_DIR.resolve())):
-        raise HTTPException(403, "アクセス禁止")
+def api_imageinfo(path: str, src: str = "output"):
+    # path はルート (output/ または galleryExtraDirs) 以下の相対パス
+    # (例: "_free/20260621_081251/free_001.png")
+    target = _resolve_gallery_path(src, path)
     if not target.exists():
         raise HTTPException(404, "ファイルが見つかりません")
     img = Image.open(target)
@@ -645,6 +780,16 @@ def api_imageinfo(path: str):
         "parameters": info.get("parameters", ""),
         "comment": info.get("comment", ""),
     }
+
+
+@app.get("/api/gallery-file")
+def api_gallery_file(src: str, path: str):
+    """追加フォルダ (galleryExtraDirs) 用の画像配信。output/ は従来通り /output/ の
+    静的マウントを使うが、追加フォルダは設定変更を再起動なしで反映するため都度解決する"""
+    target = _resolve_gallery_path(src, path)
+    if not target.exists():
+        raise HTTPException(404, "ファイルが見つかりません")
+    return FileResponse(target)
 
 
 @app.post("/api/plan")
