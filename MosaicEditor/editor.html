@@ -59,6 +59,7 @@
   .thumb.sel { border: 2px solid var(--accent); }
   .thumb .done { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,.65); color: var(--ok); font-size: 11px; border-radius: 3px; padding: 0 3px; }
   .thumb .warn { position: absolute; left: 2px; top: 2px; background: rgba(0,0,0,.65); color: #ffcc44; font-size: 11px; border-radius: 3px; padding: 0 3px; }
+  .thumb .vid { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,.65); font-size: 11px; border-radius: 3px; padding: 0 3px; }
   .thumb.hide { display: none; }
   #triageBar { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-dim); flex-shrink: 0; }
   #triageBar label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
@@ -87,6 +88,8 @@
   .toolbar .sep { width: 1px; height: 20px; background: var(--border); }
   #cvWrap { flex: 1; min-height: 0; position: relative; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #101114; }
   #cv { display: block; cursor: crosshair; }
+  #videoBar input[type=range] { flex: 1; min-width: 80px; }
+  #videoBar.trimmed #vRange { color: var(--ok); }
   #cvInfo { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); border-radius: 4px; padding: 2px 8px; font-size: 12px; color: var(--fg-dim); pointer-events: none; }
 
   .fxrow { display: flex; align-items: center; gap: 6px; }
@@ -171,10 +174,23 @@
     </div>
     <div id="cvWrap">
       <canvas id="cv"></canvas>
-      <div id="cvInfo">画像を選択してください</div>
+      <div id="cvInfo">画像・動画を選択してください</div>
+    </div>
+    <!-- 動画のときだけ出るタイムライン。フレーム番号が主で、時間表示はおまけ -->
+    <div class="toolbar" id="videoBar" style="display:none">
+      <button class="ghost" id="vPlay" title="再生 / 一時停止 (P)">▶ 再生</button>
+      <button class="ghost" id="vHome" title="最初から">⏮</button>
+      <input type="range" id="vSeek" min="0" max="0" step="1" value="0" title="シーク（, / . で1フレームずつ）">
+      <span class="hint" id="vPos">—</span>
+      <span class="sep"></span>
+      <button class="ghost" id="vTrimIn" title="現在フレームを書き出し開始点にする">⟦ 開始</button>
+      <button class="ghost" id="vTrimOut" title="現在フレームを書き出し終了点にする">終了 ⟧</button>
+      <button class="ghost" id="vTrimReset" title="書き出し範囲を動画全体に戻す">全体</button>
+      <span class="hint" id="vRange"></span>
     </div>
     <div class="toolbar">
       <button class="primary" id="btnSave" title="保存 (Ctrl+S)">💾 保存</button>
+      <button class="danger" id="btnCancelExport" title="書き出しを中止" style="display:none">■ 中止</button>
       <button class="ghost" id="btnOpenFolder" title="保存先フォルダを開く" disabled>📁 フォルダを開く</button>
       <button class="ghost" id="btnDownload" title="ブラウザのダウンロード機能で保存（メタデータは一切含まれません）">⬇ ダウンロード</button>
       <button class="ghost" id="btnServerPreview" title="サーバー側 Pillow の実出力を表示 (Ctrl+Enter)">🔍 実出力確認</button>
@@ -295,6 +311,10 @@ const api = {
 };
 
 let settings = null, fx = null;
+// 動画 (mp4)。srcCv に毎フレーム描き込むだけで、合成・範囲編集は静止画と同じ経路を通る
+const vid = document.createElement('video');
+vid.muted = true; vid.playsInline = true; vid.preload = 'auto';
+let isVideo = false, vInfo = null, vN = 0, vTrim = [0, 0], vJob = null, vSeeking = false;
 let curRoot = 0, curPath = '', files = [], curIdx = -1;
 // 並び順は編集タブ・一覧タブで共通 (localStorage の初期値は applyLayout より前に要る)
 let sortKey = localStorage.getItem('mosaic.sortKey') || 'name';
@@ -518,7 +538,8 @@ async function loadTree(path) {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function renderThumbs() {
-  $('fileCount').textContent = `画像 ${files.length}`;
+  const nv = files.filter(f => f.kind === 'video').length;
+  $('fileCount').textContent = nv ? `画像 ${files.length - nv} / 動画 ${nv}` : `画像 ${files.length}`;
   const sz = (settings.thumb && settings.thumb.size) || 180;
   const only = $('triageOnly').checked;
   $('thumbs').innerHTML = files.map((f, i) => {
@@ -528,6 +549,7 @@ function renderThumbs() {
     <div class="thumb${i === curIdx ? ' sel' : ''}${only && !hit ? ' hide' : ''}" data-i="${i}" title="${esc(tip)}">
       <img loading="lazy" src="/api/thumb?root=${curRoot}&size=${sz}&path=${encodeURIComponent(f.path)}" alt="">
       ${hit ? '<span class="warn">⚠</span>' : ''}
+      ${f.kind === 'video' ? '<span class="vid">🎬</span>' : ''}
       ${f.hasOutput ? '<span class="done">✓</span>' : ''}
     </div>`;
   }).join('');
@@ -578,32 +600,46 @@ const cv = $('cv'), ctx = cv.getContext('2d');
 let DPR = 1;
 let view = { scale: 1, ox: 0, oy: 0 };
 
+// 新しいファイルを開くたびの共通リセット (静止画・動画で同じ状態から始める)
+function resetMedia(i) {
+  imgLoaded = true; layKey = '';
+  if (regions.length) lastRegions = structuredClone(regions);
+  regions = []; sel.clear(); undoStack = []; redoStack = []; dirty = false;
+  lastSavedPath = ''; $('btnOpenFolder').disabled = true;
+  curIdx = i; renderThumbs();
+}
+
+// 保存済みの出力 (_mosaic.png / _mosaic.mp4.json) に残した範囲データを復元する
+async function restoreRegions(f) {
+  try {
+    const r = await api.get(`/api/regions?root=${curRoot}&path=${encodeURIComponent(f.path)}`);
+    if (r.found && r.regions.length) {
+      regions = r.regions;
+      if (isVideo && Number.isInteger(r.n0) && Number.isInteger(r.n1)) vTrim = [r.n0, r.n1];
+      status(`${f.name} — ${r.from} から範囲 ${regions.length} 件を復元しました`);
+      return;
+    }
+  } catch { /* 復元は補助なので失敗しても編集は続けられる */ }
+  status(f.name);
+}
+
 async function openIndex(i) {
   if (i < 0 || i >= files.length) return;
   if (switchingImage) return;
-  if (dirty && !confirm('未保存の範囲があります。破棄して次の画像を開きますか？')) return;
+  if (dirty && !confirm('未保存の範囲があります。破棄して次のファイルを開きますか？')) return;
   switchingImage = true;
   const f = files[i];
+  if (f.kind === 'video') { await openVideo(i, f); return; }
+  stopVideo();
   const img = new Image();
   img.onload = async () => {
     try {
       srcCv.width = img.naturalWidth; srcCv.height = img.naturalHeight;
       srcCv.getContext('2d').drawImage(img, 0, 0);
-      imgLoaded = true; layKey = '';
-      if (regions.length) lastRegions = structuredClone(regions);
-      regions = []; sel.clear(); undoStack = []; redoStack = []; dirty = false;
-      lastSavedPath = ''; $('btnOpenFolder').disabled = true;
-      curIdx = i; renderThumbs();
-      // 既に _mosaic.png がある画像は、そこに埋めた範囲データを復元して再編集できるようにする
-      try {
-        const r = await api.get(`/api/regions?root=${curRoot}&path=${encodeURIComponent(f.path)}`);
-        if (r.found && r.regions.length) {
-          regions = r.regions;
-          status(`${f.name} — ${r.from} から範囲 ${regions.length} 件を復元しました`);
-        } else status(f.name);
-      } catch { status(f.name); }
+      resetMedia(i);
+      await restoreRegions(f);
       resizeCanvas(); if ((settings.canvas || {}).fitOnLoad !== false) fitView();
-      syncFxPanel(); requestRender();
+      syncFxPanel(); updateVideoUI(); requestRender();
     } finally {
       switchingImage = false;
     }
@@ -611,6 +647,113 @@ async function openIndex(i) {
   img.onerror = () => { status('画像を読み込めません: ' + f.name); switchingImage = false; };
   img.src = `/api/image?root=${curRoot}&path=${encodeURIComponent(f.path)}`;
 }
+
+// ============================================================
+// 動画 (mp4)
+// ============================================================
+function stopVideo() {
+  if (!vid.paused) vid.pause();
+  isVideo = false; vInfo = null;
+  updateVideoUI();
+}
+
+async function openVideo(i, f) {
+  try {
+    stopVideo();
+    vInfo = await api.get(`/api/video/meta?root=${curRoot}&path=${encodeURIComponent(f.path)}`);
+    await new Promise((res, rej) => {
+      vid.onloadeddata = res;
+      vid.onerror = () => rej(new Error('ブラウザがこの動画を再生できません'));
+      vid.src = `/api/video/file?root=${curRoot}&path=${encodeURIComponent(f.path)}`;
+      vid.load();
+    });
+    isVideo = true;
+    // ブラウザ側の実寸を優先する (回転付き動画で ffprobe と食い違ったときの保険)
+    srcCv.width = vid.videoWidth || vInfo.width;
+    srcCv.height = vid.videoHeight || vInfo.height;
+    resetMedia(i);
+    vTrim = [0, vInfo.frames - 1];
+    $('vSeek').max = String(vInfo.frames - 1);
+    await restoreRegions(f);
+    await seekFrame(0);
+    resizeCanvas(); if ((settings.canvas || {}).fitOnLoad !== false) fitView();
+    syncFxPanel(); updateVideoUI(); requestRender();
+  } catch (e) {
+    isVideo = false; imgLoaded = false;
+    status('動画を開けません: ' + apiErr(e));
+  } finally {
+    switchingImage = false;
+  }
+}
+
+// video の現在フレームを srcCv に取り込む。モザイク層はフレームごとに作り直す
+function grabFrame() {
+  if (!isVideo) return;
+  srcCv.getContext('2d').drawImage(vid, 0, 0, srcCv.width, srcCv.height);
+  layKey = '';
+}
+
+const fmtTime = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+async function seekFrame(n) {
+  if (!isVideo || vSeeking) return;
+  n = Math.max(0, Math.min(vInfo.frames - 1, Math.round(n)));
+  vSeeking = true;
+  try {
+    await new Promise(res => {
+      const done = () => { vid.removeEventListener('seeked', done); res(); };
+      vid.addEventListener('seeked', done);
+      // フレームの中央を狙う。境界ちょうどだと前後どちらが返るか処理系任せになる
+      vid.currentTime = Math.min((n + 0.5) / vInfo.fps, Math.max(0, vInfo.duration - 1e-3));
+    });
+  } finally { vSeeking = false; }
+  vN = n;
+  grabFrame(); updateVideoUI(); requestRender();
+}
+
+function playLoop(_now, meta) {
+  if (!isVideo || vid.paused || vid.ended) return;
+  vN = Math.round(((meta && meta.mediaTime) || vid.currentTime) * vInfo.fps);
+  grabFrame(); composite(); draw(); updateVideoUI();
+  if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback(playLoop);
+  else requestAnimationFrame(playLoop);
+}
+
+function playPause() {
+  if (!isVideo) return;
+  if (vid.paused) {
+    if (vid.ended || vN >= vInfo.frames - 1) vid.currentTime = 0;
+    vid.play().then(playLoop).catch(e => status('再生できません: ' + e.message));
+  } else {
+    vid.pause();
+    vN = Math.round(vid.currentTime * vInfo.fps);
+    grabFrame(); updateVideoUI(); requestRender();
+  }
+}
+
+// 動画のときだけ出す UI 一式 (タイムライン・ボタンの出し分け) をまとめて反映する
+function updateVideoUI() {
+  $('videoBar').style.display = isVideo ? 'flex' : 'none';
+  $('btnSave').textContent = isVideo ? '🎬 書き出し' : '💾 保存';
+  $('btnSave').title = isVideo ? '書き出し (Ctrl+S)' : '保存 (Ctrl+S)';
+  $('btnDownload').disabled = $('btnServerPreview').disabled = isVideo;
+  if (!isVideo) return;
+  $('vPlay').textContent = vid.paused ? '▶ 再生' : '⏸ 一時停止';
+  $('vSeek').value = String(vN);
+  $('vPos').textContent =
+    `${fmtTime(vN / vInfo.fps)} / ${fmtTime(vInfo.duration)}　f ${vN} / ${vInfo.frames - 1}　${vInfo.fps.toFixed(2)}fps`;
+  const full = vTrim[0] === 0 && vTrim[1] === vInfo.frames - 1;
+  $('videoBar').classList.toggle('trimmed', !full);
+  $('vRange').textContent = full ? '書き出し: 全体'
+    : `書き出し: f ${vTrim[0]}–${vTrim[1]}（${vTrim[1] - vTrim[0] + 1}フレーム / ${((vTrim[1] - vTrim[0] + 1) / vInfo.fps).toFixed(2)}秒）`;
+}
+
+$('vPlay').onclick = playPause;
+$('vHome').onclick = () => { vid.pause(); seekFrame(0); };
+$('vSeek').oninput = () => { vid.pause(); seekFrame(+$('vSeek').value); };
+$('vTrimIn').onclick = () => { vTrim = [vN, Math.max(vN, vTrim[1])]; updateVideoUI(); };
+$('vTrimOut').onclick = () => { vTrim = [Math.min(vN, vTrim[0]), vN]; updateVideoUI(); };
+$('vTrimReset').onclick = () => { if (isVideo) { vTrim = [0, vInfo.frames - 1]; updateVideoUI(); } };
 
 // 一覧タブから飛んできたとき用。そのファイルのフォルダを開いてから当該画像を選ぶ
 // (←/→ の移動が「同じフォルダの中」で完結するように、編集タブ側の状態を合わせる)
@@ -717,6 +860,7 @@ function galleryRender() {
     <div class="thumb" data-p="${esc(f.path)}" title="${esc(tip)}">
       <img loading="lazy" src="/api/thumb?root=${curRoot}&size=${sz}&path=${encodeURIComponent(f.path)}" alt="">
       ${hit ? '<span class="warn">⚠</span>' : ''}
+      ${f.kind === 'video' ? '<span class="vid" style="bottom:32px">🎬</span>' : ''}
       ${f.hasOutput ? '<span class="done" style="bottom:32px">✓</span>' : ''}
       <div class="cap">${esc(f.dir ? f.dir + '/' : '')}<br>${esc(f.name)}</div>
     </div>`;
@@ -1293,6 +1437,7 @@ function pasteLast() {
 // ============================================================
 async function save() {
   if (!imgLoaded || curIdx < 0) return;
+  if (isVideo) return exportVideo();
   if (!regions.length) { $('saveHint').textContent = '範囲が1つもありません'; return; }
   readFxPanel();
   $('saveHint').textContent = '保存中...';
@@ -1310,6 +1455,59 @@ async function save() {
 }
 $('btnSave').onclick = save;
 
+// ---- 動画の書き出し（サーバー側でジョブ実行。進捗はポーリングで拾う）----
+async function exportVideo() {
+  if (!regions.length) { $('saveHint').textContent = '範囲が1つもありません'; return; }
+  if (vJob) { $('saveHint').textContent = '書き出し中です'; return; }
+  readFxPanel();
+  vid.pause();
+  $('saveHint').textContent = '書き出しを開始しています...';
+  try {
+    vJob = await api.post('/api/video/export', {
+      root: curRoot, path: files[curIdx].path, regions, effects: fx,
+      n0: vTrim[0], n1: vTrim[1],
+    });
+    $('btnCancelExport').style.display = '';
+    pollJob();
+  } catch (e) {
+    vJob = null;
+    $('saveHint').textContent = '書き出しエラー: ' + apiErr(e);
+  }
+}
+
+async function pollJob() {
+  if (!vJob) return;
+  let j;
+  try { j = await api.get('/api/video/job/' + vJob.id); }
+  catch (e) { vJob = null; $('btnCancelExport').style.display = 'none'; $('saveHint').textContent = '書き出しエラー: ' + apiErr(e); return; }
+  if (j.state === 'running') {
+    const pct = j.total ? Math.floor(j.done / j.total * 100) : 0;
+    $('saveHint').textContent = `書き出し中... ${pct}%（${j.done} / ${j.total} フレーム）`;
+    setTimeout(pollJob, 400);
+    return;
+  }
+  vJob = null; $('btnCancelExport').style.display = 'none';
+  if (j.state === 'done') {
+    dirty = false;
+    lastRegions = structuredClone(regions);
+    lastSavedPath = j.path; $('btnOpenFolder').disabled = false;
+    files[curIdx].hasOutput = true; renderThumbs(); galleryInvalidate();
+    const mb = j.size ? `${(j.size / 1048576).toFixed(1)}MB` : '';
+    $('saveHint').textContent = `書き出し: ${j.out}（${j.done}フレーム / ブロック ${j.block}px${mb ? ' / ' + mb : ''}）`;
+  } else if (j.state === 'canceled') {
+    $('saveHint').textContent = '書き出しを中止しました';
+  } else {
+    $('saveHint').textContent = '書き出しエラー: ' + (j.error || '不明なエラー');
+  }
+  draw();
+}
+
+$('btnCancelExport').onclick = async () => {
+  if (!vJob) return;
+  try { await api.post(`/api/video/job/${vJob.id}/cancel`); $('saveHint').textContent = '中止しています...'; }
+  catch (e) { $('saveHint').textContent = '中止できません: ' + apiErr(e); }
+};
+
 async function openFolder() {
   if (!lastSavedPath) return;
   try { await api.post('/api/open-folder', { root: curRoot, path: lastSavedPath }); }
@@ -1321,6 +1519,7 @@ $('btnOpenFolder').onclick = openFolder;
 // これだけで「メタデータなし」のダウンロードになる（サーバー保存とは別経路）
 function downloadImage() {
   if (!imgLoaded || curIdx < 0) return;
+  if (isVideo) { $('saveHint').textContent = '動画では使えません（🎬 書き出しを使ってください）'; return; }
   readFxPanel(); composite();
   const name = files[curIdx].name.replace(/\.[^.]+$/, '') + ((settings.output || {}).suffix || '_mosaic') + '.png';
   fxCv.toBlob(blob => {
@@ -1337,6 +1536,7 @@ $('btnDownload').onclick = downloadImage;
 
 async function serverPreview() {
   if (!imgLoaded || curIdx < 0) return;
+  if (isVideo) { $('saveHint').textContent = '動画では使えません（書き出した mp4 で確認してください）'; return; }
   readFxPanel();
   $('saveHint').textContent = 'レンダ中...';
   try {
@@ -1370,11 +1570,13 @@ const SHORTCUTS = [
   ['Ctrl+Z / Ctrl+Shift+Z', '元に戻す / やり直し'],
   ['Ctrl+C / Ctrl+V', '範囲をコピー / 貼り付け'],
   ['Ctrl+Shift+V', '直前に編集した画像の範囲をまるごと流用'],
-  ['Ctrl+S', '保存（_mosaic 付きの別名。原画は上書きしない）'],
+  ['Ctrl+S', '保存 / 動画は書き出し（_mosaic 付きの別名。原画は上書きしない）'],
   ['Ctrl+Enter', '実出力確認（サーバー側 Pillow のレンダ）'],
   ['[ / ]', 'モザイク粒度 −/＋'],
   ['Shift+[ / Shift+]', 'ブラー半径 −/＋'],
-  ['← / →', '前 / 次の画像'],
+  ['← / →', '前 / 次のファイル'],
+  ['P（動画）', '再生 / 一時停止'],
+  [', / .（動画）', '1フレーム戻る / 進む（Shift で10フレーム）'],
   ['Ctrl+B', '左ペイン（フォルダ・サムネイル）の表示 / 非表示'],
   ['Ctrl+G', '一覧・検索タブ ⇔ 編集タブ'],
   ['ペイン境界のドラッグ', 'ペイン幅を変更（ダブルクリックで既定に戻す）'],
@@ -1462,6 +1664,10 @@ window.addEventListener('keydown', e => {
       break;
     case 'ArrowLeft': openIndex(stepIndex(-1)); break;
     case 'ArrowRight': openIndex(stepIndex(1)); break;
+    // 動画: 再生 / コマ送り (Space はパンに割り当て済みなので P を使う)
+    case 'KeyP': if (isVideo) playPause(); break;
+    case 'Comma': if (isVideo) { vid.pause(); seekFrame(vN - (e.shiftKey ? 10 : 1)); } break;
+    case 'Period': if (isVideo) { vid.pause(); seekFrame(vN + (e.shiftKey ? 10 : 1)); } break;
     default: return;
   }
   e.preventDefault();

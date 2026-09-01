@@ -4,6 +4,14 @@
     {
       "label": "SituationEditor output",
       "path": "C:\\temp\\sell\\SituationEditor\\output"
+    },
+    {
+      "label": "[一時] 動作確認用",
+      "path": "C:\\Users\\Sample\\AppData\\Local\\Temp\\claude\\C--temp-sell-SituationEditor\\1b8b8e3b-ebd7-4e86-8627-496ac84ebc00\\scratchpad\\uitest"
+    },
+    {
+      "label": "download",
+      "path": "C:\\Users\\Sample\\Downloads"
     }
   ],
   "output": {
@@ -35,6 +43,18 @@
     "black": {
       "color": "#000000"
     }
+  },
+  "video": {
+    "ffmpegDir": "",
+    "encodeArgs": [
+      "-c:v",
+      "libx264",
+      "-crf",
+      "18",
+      "-preset",
+      "medium"
+    ],
+    "audio": "copy"
   },
   "thumb": {
     "size": 180

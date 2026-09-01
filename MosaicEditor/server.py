@@ -5,6 +5,7 @@
   - フォルダ閲覧 / サムネイル生成 (キャッシュ付き)
   - プロンプトのタグインデックス (トリアージ / タグ検索の共通土台)
   - 修正処理エンジン (モザイク / 白ベタ / 黒ベタ を Pillow で合成)
+  - 動画 (mp4) の情報取得・フレーム抽出・書き出し (ffmpeg の rawvideo パイプ経由)
 
 起動: python server.py  (または start_editor.bat)
 """
@@ -12,10 +13,12 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import uuid
 import webbrowser
 from pathlib import Path
 
@@ -31,7 +34,13 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 THUMB_DIR = ROOT / ".thumbcache"
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+VIDEO_EXT = {".mp4"}
+MEDIA_EXT = IMAGE_EXT | VIDEO_EXT
 EFFECT_ORDER = ("mosaic", "white", "black")
+
+
+def is_video(p: Path) -> bool:
+    return p.suffix.lower() in VIDEO_EXT
 
 app = FastAPI(title="MosaicEditor")
 
@@ -88,13 +97,18 @@ def safe_path(root: int, rel: str) -> Path:
 
 
 # ---------------------------------------------------------------- 出力先の決定
+def out_ext(src: Path) -> str:
+    """静止画の出力は常に PNG、動画は元の拡張子のまま"""
+    return src.suffix.lower() if is_video(src) else ".png"
+
+
 def output_path(src: Path, out_cfg: dict) -> Path:
     """原画は絶対に上書きしないので、必ず suffix 付きの別名を返す"""
     suffix = out_cfg.get("suffix", "_mosaic")
     parent = src.parent
     if out_cfg.get("mode") == "subDir":
         parent = parent / (out_cfg.get("subDir") or "_mosaic")
-    return parent / f"{src.stem}{suffix}.png"
+    return parent / f"{src.stem}{suffix}{out_ext(src)}"
 
 
 def unique_output_path(src: Path, out_cfg: dict) -> Path:
@@ -103,9 +117,14 @@ def unique_output_path(src: Path, out_cfg: dict) -> Path:
         return p
     n = 2
     while p.exists():
-        p = p.parent / f"{src.stem}{out_cfg.get('suffix', '_mosaic')}_{n}.png"
+        p = p.parent / f"{src.stem}{out_cfg.get('suffix', '_mosaic')}_{n}{out_ext(src)}"
         n += 1
     return p
+
+
+def sidecar_path(dst: Path) -> Path:
+    """動画は PNG のテキストチャンクが使えないので、範囲データは隣の .json に置く"""
+    return dst.parent / (dst.name + ".json")
 
 
 def is_output_name(name: str, out_cfg: dict) -> bool:
@@ -115,8 +134,8 @@ def is_output_name(name: str, out_cfg: dict) -> bool:
 
 
 # ---------------------------------------------------------------- 走査
-def walk_images(cur: Path, out_cfg: dict, recursive: bool):
-    """原画だけを列挙する。出力先サブフォルダと隠しフォルダは辿らない"""
+def walk_media(cur: Path, out_cfg: dict, recursive: bool):
+    """原画 (静止画 + 動画) だけを列挙する。出力先サブフォルダと隠しフォルダは辿らない"""
     skip = (out_cfg.get("subDir") or "_mosaic") if out_cfg.get("mode") == "subDir" else None
     stack = [cur]
     while stack:
@@ -129,7 +148,7 @@ def walk_images(cur: Path, out_cfg: dict, recursive: bool):
             if p.is_dir():
                 if recursive and p.name != skip and not p.name.startswith("."):
                     stack.append(p)
-            elif p.suffix.lower() in IMAGE_EXT and not is_output_name(p.name, out_cfg):
+            elif p.suffix.lower() in MEDIA_EXT and not is_output_name(p.name, out_cfg):
                 yield p
 
 
@@ -141,6 +160,7 @@ def file_entry(p: Path, base: Path, out_cfg: dict) -> dict:
         "dir": p.parent.relative_to(base).as_posix() if p.parent != base else "",
         "mtime": int(st.st_mtime),
         "size": st.st_size,
+        "kind": "video" if is_video(p) else "image",
         "hasOutput": output_path(p, out_cfg).exists(),
     }
 
@@ -184,11 +204,12 @@ def build_mask(size, regions) -> Image.Image:
     return mask
 
 
-def render_image(src_path: Path, regions, effects: dict):
+def render_pil(src: Image.Image, regions, effects: dict):
     """領域ごとに crop/paste せず、画像全体で層を作ってマスク合成する。
-    領域単位で処理するとモザイクのタイル格子が領域座標に依存してズレるため。"""
-    src = Image.open(src_path)
-    src = src.convert("RGB")
+    領域単位で処理するとモザイクのタイル格子が領域座標に依存してズレるため。
+    動画は各フレームでこれを呼ぶので、静止画と動画で同じ絵になる。"""
+    if src.mode != "RGB":
+        src = src.convert("RGB")
     w, h = src.size
     blk = compute_block(src.size, effects)
     feather = float(effects.get("feather", 0) or 0)
@@ -217,6 +238,10 @@ def render_image(src_path: Path, regions, effects: dict):
             mask = mask.filter(ImageFilter.GaussianBlur(feather))
         out = Image.composite(layer, out, mask)
     return out, blk
+
+
+def render_image(src_path: Path, regions, effects: dict):
+    return render_pil(Image.open(src_path), regions, effects)
 
 
 def to_png_bytes(img: Image.Image, meta: PngInfo | None = None) -> bytes:
@@ -249,7 +274,7 @@ def api_tree(root: int = 0, path: str = "", recursive: int = 0):
     sub_dir_name = (out_cfg.get("subDir") or "_mosaic") if out_cfg.get("mode") == "subDir" else None
     dirs = [p.name for p in sorted(cur.iterdir(), key=lambda x: x.name.lower())
             if p.is_dir() and p.name != sub_dir_name and not p.name.startswith(".")]
-    files = [file_entry(p, base, out_cfg) for p in walk_images(cur, out_cfg, bool(recursive))]
+    files = [file_entry(p, base, out_cfg) for p in walk_media(cur, out_cfg, bool(recursive))]
     files.sort(key=lambda f: f["path"].lower())
     return {"root": root, "path": Path(path).as_posix() if path else "",
             "dirs": dirs, "files": files}
@@ -265,11 +290,14 @@ def api_thumb(root: int = 0, path: str = "", size: int = 180):
     THUMB_DIR.mkdir(exist_ok=True)
     cache = THUMB_DIR / f"{key}.jpg"
     if not cache.exists():
-        img = Image.open(src)
-        img.draft("RGB", (size * 2, size * 2))   # JPEG は縮小読みでさらに速くなる
-        img = img.convert("RGB")
-        img.thumbnail((size, size), Image.Resampling.LANCZOS)
-        img.save(cache, format="JPEG", quality=82)
+        if is_video(src):
+            video_thumb(src, cache, size)
+        else:
+            img = Image.open(src)
+            img.draft("RGB", (size * 2, size * 2))   # JPEG は縮小読みでさらに速くなる
+            img = img.convert("RGB")
+            img.thumbnail((size, size), Image.Resampling.LANCZOS)
+            img.save(cache, format="JPEG", quality=82)
     return FileResponse(cache, media_type="image/jpeg",
                         headers={"Cache-Control": "max-age=86400"})
 
@@ -296,7 +324,10 @@ _WEIGHT_RE = re.compile(r":\s*-?\d+(?:\.\d+)?\s*$")
 
 def read_prompt(path: Path) -> str | None:
     """PNG の parameters チャンクから **ポジティブプロンプトだけ** を返す。
-    ネガティブ側を含めると `nipples` 等の除外指定で誤ヒットする"""
+    ネガティブ側を含めると `nipples` 等の除外指定で誤ヒットする。
+    動画はプロンプトを持たないので (PIL に渡さず) そのまま無印にする"""
+    if is_video(path):
+        return None
     try:
         with Image.open(path) as im:
             raw = im.info.get("parameters")
@@ -372,7 +403,7 @@ def ensure_index(root: int, rebuild: bool = False) -> dict:
             for k in [k for k in _INDEX if Path(k).is_relative_to(base)]:
                 del _INDEX[k]
         seen, added = set(), 0
-        for p in walk_images(base, out_cfg, True):
+        for p in walk_media(base, out_cfg, True):
             key = str(p)
             seen.add(key)
             try:
@@ -440,7 +471,7 @@ def api_triage(root: int = 0, path: str = "", recursive: int = 0):
     ensure_index(root)
     out_cfg = st.get("output", {})
     files = {}
-    for p in walk_images(cur, out_cfg, bool(recursive)):
+    for p in walk_media(cur, out_cfg, bool(recursive)):
         try:
             files[p.relative_to(base).as_posix()] = triage_state(index_entry(p), tags)
         except OSError:
@@ -472,7 +503,7 @@ def api_search(root: int = 0, q: str = "", path: str = "", limit: int = 2000):
         raise HTTPException(404, "フォルダが見つかりません")
     ensure_index(root)
     files, total = [], 0
-    for p in walk_images(cur, out_cfg, True):
+    for p in walk_media(cur, out_cfg, True):
         e = index_entry(p)
         text = ", ".join(e.get("t") or [])
         if inc and not all(has_tag(text, t) for t in inc):
@@ -489,6 +520,302 @@ def api_search(root: int = 0, q: str = "", path: str = "", limit: int = 2000):
                 continue
     files.sort(key=lambda f: f["path"].lower())
     return {"include": inc, "exclude": exc, "total": total, "files": files}
+
+
+# ---------------------------------------------------------------- 動画 (mp4)
+# 静止画と同じ合成エンジン (render_pil) をフレームごとに通すだけ。
+# デコード/エンコードは ffmpeg の rawvideo パイプに任せ、Python は中身だけを見る。
+def video_cfg() -> dict:
+    return load_settings().get("video", {}) or {}
+
+
+def ff_tool(name: str) -> str:
+    d = video_cfg().get("ffmpegDir")
+    if d:
+        exe = Path(d) / (name + (".exe" if sys.platform == "win32" else ""))
+        if exe.exists():
+            return str(exe)
+    found = shutil.which(name)
+    if not found:
+        raise HTTPException(500, f"{name} が見つかりません "
+                                 "(PATH を通すか settings.video.ffmpegDir を指定してください)")
+    return found
+
+
+def _frac(v) -> float:
+    """`48000/1001` 形式の fps を float にする"""
+    try:
+        t = str(v or "")
+        if "/" in t:
+            a, b = t.split("/", 1)
+            return float(a) / float(b) if float(b) else 0.0
+        return float(t)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def _rotation(stream: dict) -> int:
+    for sd in stream.get("side_data_list") or []:
+        if "rotation" in sd:
+            return int(round(float(sd["rotation"]))) % 360
+    try:
+        return int(float((stream.get("tags") or {}).get("rotate", 0))) % 360
+    except (TypeError, ValueError):
+        return 0
+
+
+_PROBE_CACHE: dict[str, tuple[int, dict]] = {}
+
+
+def probe_video(path: Path) -> dict:
+    """ffprobe の結果 (mtime をキーにキャッシュ)。
+    回転付き動画は ffmpeg が起こしてデコードするので、w/h も入れ替えて返す"""
+    key, mt = str(path), path.stat().st_mtime_ns
+    hit = _PROBE_CACHE.get(key)
+    if hit and hit[0] == mt:
+        return hit[1]
+    r = subprocess.run([ff_tool("ffprobe"), "-v", "error", "-print_format", "json",
+                        "-show_streams", "-show_format", str(path)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise HTTPException(500, "ffprobe に失敗しました: " + (r.stderr or "").strip()[:300])
+    data = json.loads(r.stdout or "{}")
+    v = next((x for x in data.get("streams", []) if x.get("codec_type") == "video"), None)
+    if not v:
+        raise HTTPException(400, "映像ストリームがありません")
+    fps = _frac(v.get("avg_frame_rate")) or _frac(v.get("r_frame_rate")) or 30.0
+    w, h = int(v.get("width") or 0), int(v.get("height") or 0)
+    if _rotation(v) % 180 == 90:
+        w, h = h, w
+    dur = float(data.get("format", {}).get("duration") or v.get("duration") or 0)
+    frames = int(v.get("nb_frames") or 0) or int(round(dur * fps))
+    info = {"name": path.name, "width": w, "height": h, "fps": fps,
+            "frames": max(1, frames), "duration": dur, "codec": v.get("codec_name") or "",
+            "hasAudio": any(x.get("codec_type") == "audio" for x in data.get("streams", []))}
+    _PROBE_CACHE[key] = (mt, info)
+    return info
+
+
+def video_thumb(src: Path, cache: Path, size: int):
+    """先頭付近の1フレームをサムネイルにする (静止画と同じキャッシュ機構に載せる)"""
+    for ss in ("0.5", "0"):
+        subprocess.run([ff_tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", ss,
+                        "-i", str(src), "-frames:v", "1",
+                        "-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease",
+                        "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-y", str(cache)],
+                       capture_output=True)
+        if cache.exists() and cache.stat().st_size:
+            return
+    raise HTTPException(500, "サムネイルを生成できません: " + src.name)
+
+
+# ---- フレーム n における範囲 ------------------------------------------------
+# keys = [[n, x, y, w, h], ...]。keys が無い範囲は動画全体で固定 (静止画と同じ扱い)。
+# editor.html の regionAt() / regionsAt() と **同一仕様を保つこと**
+def region_at(r: dict, n: int) -> dict:
+    keys = r.get("keys")
+    if not keys:
+        return r
+    if n <= keys[0][0]:
+        k = keys[0]
+    elif n >= keys[-1][0]:
+        k = keys[-1]
+    else:
+        i = 0
+        while i + 1 < len(keys) and keys[i + 1][0] <= n:
+            i += 1
+        a, b = keys[i], keys[i + 1]
+        f = (n - a[0]) / ((b[0] - a[0]) or 1)
+        k = [n] + [a[j] + (b[j] - a[j]) * f for j in range(1, 5)]
+    return {**r, "x": k[1], "y": k[2], "w": k[3], "h": k[4]}
+
+
+def regions_at(regions, n: int) -> list:
+    out = []
+    for r in regions:
+        n0, n1 = r.get("n0"), r.get("n1")
+        if (n0 is not None and n < n0) or (n1 is not None and n > n1):
+            continue
+        out.append(region_at(r, n))
+    return out
+
+
+# ---- 書き出しジョブ ---------------------------------------------------------
+JOBS: dict[str, dict] = {}
+
+
+def _drain(pipe, sink: list):
+    """ffmpeg の stderr を読み捨てないと、出力が詰まったときにデッドロックする"""
+    for line in iter(pipe.readline, b""):
+        sink.append(line.decode("utf-8", "replace"))
+    pipe.close()
+
+
+def _read_exact(pipe, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = pipe.read(n - len(buf))
+        if not chunk:
+            break
+        buf += chunk
+    return bytes(buf)
+
+
+def _export_worker(jid, src: Path, dst: Path, regions, effects, info, n0, n1):
+    job = JOBS[jid]
+    cfg = video_cfg()
+    ff = ff_tool("ffmpeg")
+    w, h, fps = info["width"], info["height"], info["fps"]
+    total = n1 - n0 + 1
+    t0, dur = n0 / fps, total / fps
+    trimmed = n0 > 0 or n1 < info["frames"] - 1
+    audio = info["hasAudio"] and (cfg.get("audio") or "copy") != "none"
+
+    dec = [ff, "-v", "error", "-nostdin"]
+    if n0 > 0:
+        dec += ["-ss", f"{t0:.6f}"]
+    # VFR でもフレーム番号と時間の対応が崩れないよう、CFR に固定して吐かせる
+    dec += ["-i", str(src), "-fps_mode", "cfr", "-r", f"{fps}", "-frames:v", str(total),
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+
+    enc = [ff, "-v", "error", "-nostdin", "-y",
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", f"{fps}", "-i", "-"]
+    if audio:
+        if n0 > 0:
+            enc += ["-ss", f"{t0:.6f}"]
+        # -shortest は付けない。音声側が数ms短いだけで最終フレームが落ちることがある
+        # (映像は -frames:v で、音声は -t で既に長さが決まっている)
+        enc += ["-t", f"{dur:.6f}", "-i", str(src), "-map", "0:v:0", "-map", "1:a:0",
+                "-c:a", ("aac" if trimmed else "copy")]
+    else:
+        enc += ["-map", "0:v:0", "-an"]
+    enc += list(cfg.get("encodeArgs") or ["-c:v", "libx264", "-crf", "18", "-preset", "medium"])
+    enc += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dst)]
+
+    frame_bytes = w * h * 3
+    err_d, err_e = [], []
+    dp = ep = None
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dp = subprocess.Popen(dec, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        ep = subprocess.Popen(enc, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        threading.Thread(target=_drain, args=(dp.stderr, err_d), daemon=True).start()
+        threading.Thread(target=_drain, args=(ep.stderr, err_e), daemon=True).start()
+        job["block"] = compute_block((w, h), effects)
+        for i in range(total):
+            if job["cancel"]:
+                break
+            raw = _read_exact(dp.stdout, frame_bytes)
+            if len(raw) < frame_bytes:
+                break                        # 実フレーム数が申告より少ないケース
+            out, _ = render_pil(Image.frombytes("RGB", (w, h), raw),
+                                regions_at(regions, n0 + i), effects)
+            ep.stdin.write(out.tobytes())
+            job["done"] = i + 1
+        if job["cancel"]:
+            dp.kill()
+            ep.kill()
+            dst.unlink(missing_ok=True)
+            job["state"] = "canceled"
+            return
+        ep.stdin.close()
+        rc = ep.wait()
+        dp.stdout.close()
+        dp.wait()
+        if rc != 0 or not dst.exists():
+            raise RuntimeError("ffmpeg (エンコード) 失敗: " + ("".join(err_e) or "".join(err_d))[-300:])
+        sidecar_path(dst).write_text(json.dumps(
+            {"source": src.name, "block": job.get("block"), "fps": fps,
+             "n0": n0, "n1": n1, "regions": regions, "effects": effects},
+            ensure_ascii=False, indent=2), encoding="utf-8")
+        job.update(state="done", size=dst.stat().st_size)
+    except Exception as e:                    # ffmpeg 起因の失敗も GUI に文字で返す
+        for pr in (dp, ep):
+            if pr and pr.poll() is None:
+                pr.kill()
+        job.update(state="error", error=str(e))
+
+
+@app.get("/api/video/meta")
+def api_video_meta(root: int = 0, path: str = ""):
+    src = safe_path(root, path)
+    if not src.is_file() or not is_video(src):
+        raise HTTPException(404, "動画ファイルが見つかりません")
+    return probe_video(src)
+
+
+@app.get("/api/video/file")
+def api_video_file(root: int = 0, path: str = ""):
+    """<video> 用。FileResponse が Range を処理するのでシークできる"""
+    src = safe_path(root, path)
+    if not src.is_file() or not is_video(src):
+        raise HTTPException(404, "動画ファイルが見つかりません")
+    return FileResponse(src, media_type="video/mp4")
+
+
+@app.get("/api/video/frame")
+def api_video_frame(root: int = 0, path: str = "", n: int = 0):
+    """フレーム n を JPEG で返す (フレーム精度の確認・後のフェーズの追尾用)"""
+    src = safe_path(root, path)
+    if not src.is_file() or not is_video(src):
+        raise HTTPException(404, "動画ファイルが見つかりません")
+    info = probe_video(src)
+    t = max(0, n) / info["fps"]
+    r = subprocess.run([ff_tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{t:.6f}",
+                        "-i", str(src), "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2",
+                        "-f", "image2", "-"], capture_output=True)
+    if not r.stdout:
+        raise HTTPException(500, "フレームを取得できません: "
+                            + (r.stderr or b"").decode("utf-8", "replace")[:300])
+    return Response(content=r.stdout, media_type="image/jpeg")
+
+
+@app.post("/api/video/export")
+def api_video_export(body: dict = Body(...)):
+    st = load_settings()
+    out_cfg = {**st.get("output", {}), **(body.get("output") or {})}
+    root = int(body.get("root", 0))
+    src = safe_path(root, body.get("path", ""))
+    if not src.is_file() or not is_video(src):
+        raise HTTPException(404, "動画ファイルが見つかりません")
+    regions = body.get("regions") or []
+    if not regions:
+        raise HTTPException(400, "範囲が1つもありません")
+    effects = body.get("effects") or st.get("effects", {})
+    info = probe_video(src)
+    n0 = max(0, int(body.get("n0", 0)))
+    n1 = int(body.get("n1", -1))
+    n1 = min(info["frames"] - 1, n1 if n1 >= 0 else info["frames"] - 1)
+    if n1 < n0:
+        raise HTTPException(400, "書き出し範囲が不正です")
+    dst = unique_output_path(src, out_cfg)
+    # 終わったジョブは溜め込まない (直近20件だけ残す)
+    for k in [k for k, v in JOBS.items() if v["state"] != "running"][:-20]:
+        JOBS.pop(k, None)
+    jid = uuid.uuid4().hex[:12]
+    JOBS[jid] = {"id": jid, "state": "running", "done": 0, "total": n1 - n0 + 1,
+                 "cancel": False, "src": src.name, "out": dst.name,
+                 "path": dst.relative_to(root_dir(root)).as_posix(), "error": ""}
+    threading.Thread(target=_export_worker,
+                     args=(jid, src, dst, regions, effects, info, n0, n1), daemon=True).start()
+    return JOBS[jid]
+
+
+@app.get("/api/video/job/{jid}")
+def api_video_job(jid: str):
+    job = JOBS.get(jid)
+    if not job:
+        raise HTTPException(404, "ジョブが見つかりません")
+    return job
+
+
+@app.post("/api/video/job/{jid}/cancel")
+def api_video_job_cancel(jid: str):
+    job = JOBS.get(jid)
+    if not job:
+        raise HTTPException(404, "ジョブが見つかりません")
+    job["cancel"] = True
+    return job
 
 
 # ---------------------------------------------------------------- レンダ / 保存
@@ -553,11 +880,23 @@ def api_open_folder(body: dict = Body(...)):
 
 @app.get("/api/regions")
 def api_regions(root: int = 0, path: str = ""):
-    """既存の _mosaic.png に埋めた範囲データを取り出す (無ければ空)"""
+    """既存の _mosaic.png に埋めた範囲データを取り出す (無ければ空)。
+    動画は PNG チャンクが使えないのでサイドカー JSON を読む"""
     st = load_settings()
     src = safe_path(root, path)
     target = src if is_output_name(src.name, st.get("output", {})) \
         else output_path(src, st.get("output", {}))
+    if is_video(src):
+        side = sidecar_path(target)
+        if not side.exists():
+            return {"found": False, "regions": []}
+        try:
+            data = json.loads(side.read_text(encoding="utf-8"))
+        except Exception:
+            return {"found": False, "regions": []}
+        return {"found": True, "from": target.name, "regions": data.get("regions") or [],
+                "effects": data.get("effects") or {},
+                "n0": data.get("n0", 0), "n1": data.get("n1")}
     if not target.exists():
         return {"found": False, "regions": []}
     raw = Image.open(target).info.get("mosaic")

@@ -2,7 +2,7 @@
 
 ## プロジェクト概要
 
-生成済みイラストに修正（モザイク / 白ベタ / 黒ベタ）をかける後処理ツール。
+生成済みイラスト・動画に修正（モザイク / 白ベタ / 黒ベタ）をかける後処理ツール。
 pixiv の R-18 投稿など、性器・結合部の修正が必要なケースを想定している。
 FastAPI サーバー (`server.py`) + シングルページ GUI (`editor.html`) の構成で、SituationEditor と同じ作りにしてある。
 
@@ -16,15 +16,17 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8110
 
 ポートが使用中なら 8110 から +1 ずつ空きを探す。`--no-browser` でブラウザ自動起動を抑止できる。
 
+動画 (mp4) を扱うには **ffmpeg / ffprobe が PATH に通っていること**（`settings.video.ffmpegDir` でも指定可）。
+
 ## 技術スタック
 
-- **サーバー**: Python 3 / FastAPI / uvicorn / Pillow
+- **サーバー**: Python 3 / FastAPI / uvicorn / Pillow（動画のデコード/エンコードのみ外部 ffmpeg）
 - **フロントエンド**: バニラ HTML + JS (editor.html 1ファイル、フレームワークなし)
 
 ## ディレクトリ構成
 
 ```
-server.py              サーバー本体 (配信 / フォルダ閲覧 / サムネイル / タグインデックス / 修正処理エンジン)
+server.py              サーバー本体 (配信 / フォルダ閲覧 / サムネイル / タグインデックス / 修正処理エンジン / 動画書き出し)
 editor.html            GUI (サーバーから配信)
 start_editor.bat       起動ランチャー
 data/settings.json     roots / 出力規則 / 効果パラメータ / ポート
@@ -32,12 +34,15 @@ data/settings.json     roots / 出力規則 / 効果パラメータ / ポート
 ```
 
 閲覧対象は `settings.roots` に列挙したフォルダのみ。既定は `SituationEditor/output`。
+扱えるのは `IMAGE_EXT`（png/jpg/webp/bmp）と `VIDEO_EXT`（mp4）。
 
 ## 画面構成 (editor.html)
 
 - **編集タブ** — 3ペイン
   - 左: root セレクト / パンくず / サブフォルダ / サムネイルグリッド（処理済みは ✓ バッジ、要修正候補は ⚠ バッジ）+ 「⚠ 要修正候補のみ」絞り込み + 並び順（名前/更新日時/サイズ × 昇降）+ タイルサイズ
   - 中央: ツールバー + canvas（ズーム・パン、矩形/円の描画・移動・リサイズ）+ 保存 / 実出力確認
+    （mp4 を選ぶと canvas のソースが `<video>` に切り替わり、下にタイムラインが出る。
+    保存ボタンは「🎬 書き出し」になり、ダウンロード / 実出力確認は無効化される）
     （保存後は「📁 フォルダを開く」でエクスプローラーの選択状態を開ける (`/api/open-folder`)。
     「⬇ ダウンロード」はサーバー保存とは別経路でブラウザの機能でメタデータなしダウンロードするもの）
   - 右: 効果種別 / モザイク粒度 / ブラー / ぼかし境界 / 範囲一覧
@@ -56,6 +61,9 @@ data/settings.json     roots / 出力規則 / 効果パラメータ / ポート
 ```jsonc
 { "shape": "rect" | "ellipse", "x":0, "y":0, "w":0, "h":0, "effect": "mosaic"|"white"|"black" }
 { "shape": "stroke", "r": 45, "pts": [[x,y], ...], "effect": "..." }   // 筆ペン: 1ドラッグ = 1件
+// 動画のみの追加フィールド（いずれも省略可 = 動画全体で固定 = 静止画と同じ扱い）
+{ "n0": 0, "n1": 239,                    // 有効フレーム範囲
+  "keys": [[n, x, y, w, h], ...] }       // フレームごとの位置。フェーズ2の追尾で使う
 ```
 
 `stroke` は `x/y/w/h` を持たないので、枠表示・一覧・当たり判定は `regionBox()` の外接矩形を使う。
@@ -82,11 +90,32 @@ CLIP STUDIO の選択ツールに寄せた「引いたら確定」型。オブ�
 ブロックサイズ・ぼかし半径の微調整: `[` `]`（`Shift+[` `Shift+]` でぼかし半径側）。
 削除: `Delete` / `Backspace`。取り消し: `Ctrl+Z` / `Ctrl+Shift+Z`。全体ショートカットは `❓` ボタンで一覧表示。
 
+### 動画 (mp4)
+
+静止画と**同じ合成エンジン** (`render_pil`) をフレームごとに通すだけ。デコード/エンコードは ffmpeg の
+rawvideo パイプに任せ、Python 側はフレームの中身しか見ない。フレーム番号 `n` が時間軸の基準単位で、
+時間表示は `n / fps` のおまけ。
+
+| API | 役割 |
+|---|---|
+| `/api/video/meta` | ffprobe（w/h/fps/frames/duration/hasAudio）。mtime をキーにキャッシュ |
+| `/api/video/file` | `<video>` 用。`FileResponse` が Range を処理するのでシークできる |
+| `/api/video/frame?n=` | フレーム n の JPEG（フレーム精度の確認・フェーズ2の追尾用） |
+| `/api/video/export` | 書き出しジョブを投げる。返値の `id` を `/api/video/job/{id}` でポーリング |
+| `/api/video/job/{id}/cancel` | 中止（書きかけの mp4 は消す） |
+
+- 出力は `foo_mosaic.mp4`。範囲データは PNG チャンクが使えないので**サイドカー `foo_mosaic.mp4.json`**
+  に書き、`/api/regions` がそこから復元する（トリム範囲 `n0`/`n1` も一緒に戻る）
+- 音声は既定でコピー。トリムしたときだけ aac で切り直す（`settings.video.audio: "none"` で音声なしにできる）
+- エンコード設定は `settings.video.encodeArgs`（既定 `-c:v libx264 -crf 18 -preset medium`）。
+  NVENC に替えたい場合もここを差し替えるだけで、コード側の分岐は要らない
+
 ## 開発ルール
 
 - `editor.html` は1ファイル完結。JS/CSS の分離やバンドラーは使わない
 - `server.py` も1ファイル完結
 - **原画は絶対に上書きしない。** 出力は必ず `settings.output.suffix`（既定 `_mosaic`）付きの別名
+  （静止画は常に `.png`、動画は元の拡張子のまま = `_mosaic.mp4`）
 - `.thumbcache/` と生成物はコミットしない
 - CSS 変数・`$()` / `api.*` ヘルパの書き方は SituationEditor/editor.html に合わせる
 
@@ -105,11 +134,25 @@ CLIP STUDIO の選択ツールに寄せた「引いたら確定」型。オブ�
 - ブロックサイズ auto = `max(minPx, 長辺 // ratio)`。実タイル幅は `w/(w//blk)` となり**必ず blk 以上**になる（安全側）
 - `editor.html` の `blockSize()` / `composite()` は `server.py` の `compute_block()` / `render_image()` と
   **同じ手順を保つこと**。片方だけ変えるとプレビューと実出力がズレる
+- 同じ理由で、フレーム n の範囲を求める `region_at()` / `regions_at()` (server.py) も
+  editor.html 側と同一仕様を保つこと（`keys` が無ければ固定、あれば線形補間、範囲外はクランプ）
 - feather はマスク全体を1回ぼかす（図形ごとにぼかすとサーバーと結果が変わる）
 - 筆ペンは canvas 側が `lineCap/lineJoin='round'` の太線、サーバー側が `line(joint="curve")` + 各頂点に円。
   Pillow の line は丸キャップを持たないのでこの2段構えが必要（片方だけ変えると端の形が変わる）
 - Pillow の描画はアンチエイリアスされないので、境界±2px だけ canvas プレビューと差が出る。
   内側は完全一致するので実害はないが、比較検証するときはこの帯を除外して見ること
+
+## 動画の落とし穴
+
+- **`-shortest` を付けない。** 音声が数ms短いだけで最終フレームが落ち、出力フレーム数が実行のたびに
+  変わる（映像は `-frames:v`、音声は `-t` で既に長さが決まっているので不要）
+- デコード側は `-fps_mode cfr -r {fps}` で CFR に固定する。VFR のままだとフレーム番号と時間の対応が崩れる
+- ffmpeg の stderr は必ず別スレッドで読み捨てる。詰まるとパイプごとデッドロックする
+- `<video>` は DOM に入れず、`drawImage` で `srcCv` に取り込むだけ。再生中は
+  `requestVideoFrameCallback` の `mediaTime` からフレーム番号を出す（`currentTime` 直読みより正確）
+- シークは `(n + 0.5) / fps`。フレーム境界ちょうどを指定すると前後どちらが返るか処理系任せになる
+- 回転メタデータ付きの動画は ffmpeg が起こしてデコードするので、`probe_video` 側で w/h を入れ替える。
+  canvas は `vid.videoWidth` を優先して食い違いを吸収する
 
 ## GUI の落とし穴
 
@@ -135,7 +178,9 @@ CLIP STUDIO の選択ツールに寄せた「引いたら確定」型。オブ�
 
 自動テストスイートはない。検証は以下で行う:
 
-- GUI の「🔍 実出力確認」— canvas プレビューとサーバー側 Pillow の実出力を突き合わせる
+- GUI の「🔍 実出力確認」— canvas プレビューとサーバー側 Pillow の実出力を突き合わせる（静止画のみ）
+- 動画は書き出した mp4 から同じフレームを抜き、原画との差分が「範囲内だけ大きい」ことを見る
+  （再エンコード誤差があるので画素の完全一致では判定できない。平均差で範囲内 ≫ 範囲外を確認する）
 - タグ判定のロジックを触ったら、旧実装（プロンプト全文への直接マッチ）と結果が変わらないことを全画像で突き合わせる
   （`match_tags(prompt)` vs `match_tags(', '.join(extract_tags(prompt)))` の差分が 0 件であること）
 - 保存後に出力 PNG を Pillow で開き、モザイクのタイル幅・白黒の純度・範囲外の無変化を実測する
@@ -161,6 +206,9 @@ PNG の `parameters` チャンク（SituationEditor が埋めた生成プロン�
 
 ## 未実装 (今後のフェーズ)
 
+- 動画フェーズ2: 範囲の**追尾**（LK オプティカルフロー。OpenCV 4.13 には CSRT/KCF の Python バインディングが
+  無いので自前実装になる）+ ズレたフレームで枠を置き直す再アンカー + 「覆う範囲」マージン
+- 動画フェーズ3: ぼかし/スタンプ効果、タイムラインのトリムハンドル（今は「開始/終了」ボタン）、書き出しキュー
 - SituationEditor からの画像受け渡し (`/api/open`, `/api/inbox`, `?open=`)
 - 自動検出 (`detectors/` プラグイン + NudeNet → 精度次第でアニメ特化モデル)
 - SAM による 1クリック半自動範囲指定
