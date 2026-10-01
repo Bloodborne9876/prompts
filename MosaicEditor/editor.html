@@ -88,8 +88,10 @@
   .toolbar .sep { width: 1px; height: 20px; background: var(--border); }
   #cvWrap { flex: 1; min-height: 0; position: relative; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #101114; }
   #cv { display: block; cursor: crosshair; }
-  #videoBar input[type=range] { flex: 1; min-width: 80px; }
+  #videoBar { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+  #vTl { width: 100%; height: 40px; display: block; cursor: pointer; background: var(--bg-2); border: 1px solid var(--border); border-radius: 4px; }
   #videoBar.trimmed #vRange { color: var(--ok); }
+  #vKeyBar .hint { flex: 1; min-width: 0; }
   #cvInfo { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); border-radius: 4px; padding: 2px 8px; font-size: 12px; color: var(--fg-dim); pointer-events: none; }
 
   .fxrow { display: flex; align-items: center; gap: 6px; }
@@ -177,16 +179,34 @@
       <div id="cvInfo">画像・動画を選択してください</div>
     </div>
     <!-- 動画のときだけ出るタイムライン。フレーム番号が主で、時間表示はおまけ -->
-    <div class="toolbar" id="videoBar" style="display:none">
-      <button class="ghost" id="vPlay" title="再生 / 一時停止 (P)">▶ 再生</button>
-      <button class="ghost" id="vHome" title="最初から">⏮</button>
-      <input type="range" id="vSeek" min="0" max="0" step="1" value="0" title="シーク（, / . で1フレームずつ）">
-      <span class="hint" id="vPos">—</span>
-      <span class="sep"></span>
-      <button class="ghost" id="vTrimIn" title="現在フレームを書き出し開始点にする">⟦ 開始</button>
-      <button class="ghost" id="vTrimOut" title="現在フレームを書き出し終了点にする">終了 ⟧</button>
-      <button class="ghost" id="vTrimReset" title="書き出し範囲を動画全体に戻す">全体</button>
-      <span class="hint" id="vRange"></span>
+    <div id="videoBar" style="display:none">
+      <canvas id="vTl" title="クリック／ドラッグでシーク。◆ = キーフレーム、明るい帯 = 書き出し範囲"></canvas>
+      <div class="toolbar">
+        <button class="ghost" id="vPlay" title="再生 / 一時停止 (P)">▶ 再生</button>
+        <button class="ghost" id="vHome" title="最初から">⏮</button>
+        <span class="hint" id="vPos">—</span>
+        <span class="sep"></span>
+        <button class="ghost" id="vTrimIn" title="現在フレームを書き出し開始点にする">⟦ 開始</button>
+        <button class="ghost" id="vTrimOut" title="現在フレームを書き出し終了点にする">終了 ⟧</button>
+        <button class="ghost" id="vTrimReset" title="書き出し範囲を動画全体に戻す">全体</button>
+        <span class="hint" id="vRange"></span>
+        <span class="sep"></span>
+        <button class="ghost" id="vOnion" title="オニオンスキン (O)：前後のフレームを薄く重ねて動きの幅を見る">🧅 オニオン</button>
+        <button class="ghost" id="vSaveDraft" title="範囲とキーフレームだけを保存する（動画は書き出さない）。開き直すとこの状態から続けられる">💾 途中保存</button>
+        <button class="ghost" id="vHelp" title="動画の使い方">❓ 使い方</button>
+      </div>
+      <!-- 選択中の範囲を「動画全体で固定」にするか「フレームごとに位置を持つ」かの切替 -->
+      <div class="toolbar" id="vKeyBar">
+        <span class="hint" style="flex:none">選択中の範囲:</span>
+        <button class="ghost" id="kbFixed" title="動画全体で同じ位置に固定する">📌 固定</button>
+        <button class="ghost" id="kbKeys" title="フレームごとに位置を持たせる。枠を動かすとその位置がキーになる">⏱ キーフレーム</button>
+        <span class="sep"></span>
+        <button class="ghost" id="kbPrev" title="前のキーへ">◀</button>
+        <button class="ghost" id="kbSet" title="今の枠の位置をこのフレームのキーにする">＋ ここに打つ</button>
+        <button class="ghost" id="kbDel" title="このフレームのキーを消す">🗑</button>
+        <button class="ghost" id="kbNext" title="次のキーへ">▶</button>
+        <span class="hint" id="kbInfo"></span>
+      </div>
     </div>
     <div class="toolbar">
       <button class="primary" id="btnSave" title="保存 (Ctrl+S)">💾 保存</button>
@@ -239,6 +259,13 @@
       <span class="hint" id="brushVal" style="width:44px;text-align:right"></span>
     </div>
     <div class="hint" id="brushHint"></div>
+
+    <label>覆う範囲（新規／選択中）<span class="hint" id="marginVal"></span></label>
+    <div class="fxrow">
+      <input type="range" id="regMargin" min="0" max="100" step="5">
+      <span class="hint" id="marginPct" style="width:40px;text-align:right"></span>
+    </div>
+    <div class="hint">枠より少し広めに覆う保険。動く対象やコマ間のズレを吸収する</div>
 
     <label>ぼかし境界（feather）</label>
     <div class="fxrow">
@@ -315,6 +342,11 @@ let settings = null, fx = null;
 const vid = document.createElement('video');
 vid.muted = true; vid.playsInline = true; vid.preload = 'auto';
 let isVideo = false, vInfo = null, vN = 0, vTrim = [0, 0], vJob = null, vSeeking = false;
+// オニオンスキン: 前後フレームを薄く重ねて「動きの幅」を見せる。
+// <video> は1つしか無いので前後フレームはサーバー (/api/video/frame) から取ってキャッシュする
+let onion = false, onionSeq = 0, seekTarget = null;
+const onionCache = new Map();
+let curMargin = 0;
 let curRoot = 0, curPath = '', files = [], curIdx = -1;
 // 並び順は編集タブ・一覧タブで共通 (localStorage の初期値は applyLayout より前に要る)
 let sortKey = localStorage.getItem('mosaic.sortKey') || 'name';
@@ -616,7 +648,9 @@ async function restoreRegions(f) {
     if (r.found && r.regions.length) {
       regions = r.regions;
       if (isVideo && Number.isInteger(r.n0) && Number.isInteger(r.n1)) vTrim = [r.n0, r.n1];
-      status(`${f.name} — ${r.from} から範囲 ${regions.length} 件を復元しました`);
+      const nk = regions.reduce((a, x) => a + ((x.keys && x.keys.length) || 0), 0);
+      status(`${f.name} — ${r.from}${r.draft ? '（途中保存）' : ''} から範囲 ${regions.length} 件`
+        + (nk ? ` / キー ${nk} 個` : '') + 'を復元しました');
       return;
     }
   } catch { /* 復元は補助なので失敗しても編集は続けられる */ }
@@ -654,6 +688,7 @@ async function openIndex(i) {
 function stopVideo() {
   if (!vid.paused) vid.pause();
   isVideo = false; vInfo = null;
+  onionCache.clear(); onionSeq++;
   updateVideoUI();
 }
 
@@ -673,9 +708,9 @@ async function openVideo(i, f) {
     srcCv.height = vid.videoHeight || vInfo.height;
     resetMedia(i);
     vTrim = [0, vInfo.frames - 1];
-    $('vSeek').max = String(vInfo.frames - 1);
     await restoreRegions(f);
     await seekFrame(0);
+    applyKeys();
     resizeCanvas(); if ((settings.canvas || {}).fitOnLoad !== false) fitView();
     syncFxPanel(); updateVideoUI(); requestRender();
   } catch (e) {
@@ -686,6 +721,238 @@ async function openVideo(i, f) {
   }
 }
 
+// ---- キーフレーム ----
+// keys = [[n, x, y, w, h], ...] (n 昇順)。keys が無い範囲は動画全体で固定。
+// server.py の region_at() と **同一仕様を保つこと**
+function regionAt(r, n) {
+  const keys = r.keys;
+  if (!keys || !keys.length) return r;
+  let k;
+  if (n <= keys[0][0]) k = keys[0];
+  else if (n >= keys[keys.length - 1][0]) k = keys[keys.length - 1];
+  else {
+    let i = 0;
+    while (i + 1 < keys.length && keys[i + 1][0] <= n) i++;
+    const a = keys[i], b = keys[i + 1], f = (n - a[0]) / ((b[0] - a[0]) || 1);
+    k = [n, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f,
+      a[3] + (b[3] - a[3]) * f, a[4] + (b[4] - a[4]) * f];
+  }
+  return { ...r, x: k[1], y: k[2], w: k[3], h: k[4] };
+}
+
+// keys を持つ範囲の x/y/w/h を「今のフレームの値」に合わせる。
+// こうしておくと、当たり判定・移動・リサイズ・描画は静止画と同じコードのまま動く
+function applyKeys(n = vN) {
+  if (!isVideo) return;
+  for (const r of regions) {
+    if (!r.keys || !r.keys.length) continue;
+    const g = regionAt(r, n);
+    r.x = g.x; r.y = g.y; r.w = g.w; r.h = g.h;
+  }
+}
+
+const keyIndex = (r, n) => (r.keys || []).findIndex(k => k[0] === n);
+
+function setKey(r, n, b) {
+  r.keys = (r.keys || []).filter(k => k[0] !== n);
+  r.keys.push([n, Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)]);
+  r.keys.sort((a, c) => a[0] - c[0]);
+}
+
+// キーフレーム操作の対象は「選択中の1件」だけ。ホバーだと対象が動き回って操作できない
+function keyTarget() {
+  if (sel.size !== 1) return -1;
+  const i = [...sel][0];
+  return regions[i] && regions[i].shape !== 'stroke' ? i : -1;
+}
+
+// 枠を動かした結果を、そのフレームのキーとして書き込む (ドラッグ確定時に呼ぶ)
+function commitKeys(idxs) {
+  if (!isVideo) return;
+  let n = 0;
+  for (const i of idxs) {
+    const r = regions[i];
+    if (r && r.keys && r.keys.length) { setKey(r, vN, r); n++; }
+  }
+  if (n) status(`フレーム ${vN} にキーを打ちました`);
+}
+
+function setKeyMode(on) {
+  const i = keyTarget();
+  if (i < 0) return;
+  const r = regions[i];
+  pushUndo();
+  if (on) {
+    r.keys = [];
+    setKey(r, vN, r);
+    status('キーフレームON: フレームを進めて枠を合わせると、その位置がキーになります');
+  } else {
+    delete r.keys;
+    status('固定に戻しました（動画全体で同じ位置）');
+  }
+  requestRender(); updateVideoUI();
+}
+
+function stepFrames(d) {
+  if (!isVideo) return;
+  vid.pause();
+  seekFrame(vN + d);
+}
+
+function stepKey(d) {
+  const i = keyTarget();
+  if (i < 0 || !regions[i].keys) return;
+  const ks = regions[i].keys.map(k => k[0]);
+  const t = d < 0 ? [...ks].reverse().find(n => n < vN) : ks.find(n => n > vN);
+  if (t === undefined) { status(d < 0 ? '前のキーはありません' : '次のキーはありません'); return; }
+  vid.pause(); seekFrame(t);
+}
+
+$('kbFixed').onclick = () => setKeyMode(false);
+$('kbKeys').onclick = () => setKeyMode(true);
+$('kbPrev').onclick = () => stepKey(-1);
+$('kbNext').onclick = () => stepKey(1);
+$('kbSet').onclick = () => {
+  const i = keyTarget();
+  if (i < 0 || !regions[i].keys) return;
+  pushUndo(); setKey(regions[i], vN, regions[i]);
+  status(`フレーム ${vN} にキーを打ちました`);
+  requestRender(); updateVideoUI();
+};
+$('kbDel').onclick = () => {
+  const i = keyTarget();
+  const r = i >= 0 ? regions[i] : null;
+  if (!r || !r.keys || keyIndex(r, vN) < 0) { status('このフレームにキーはありません'); return; }
+  pushUndo();
+  r.keys = r.keys.filter(k => k[0] !== vN);
+  if (!r.keys.length) { delete r.keys; status('キーが無くなったので固定に戻しました'); }
+  else { applyKeys(); status(`フレーム ${vN} のキーを削除しました`); }
+  requestRender(); updateVideoUI();
+};
+
+function updateKeyBar() {
+  const i = keyTarget();
+  const r = i >= 0 ? regions[i] : null;
+  const keyed = !!(r && r.keys && r.keys.length);
+  $('kbFixed').classList.toggle('on', !!r && !keyed);
+  $('kbKeys').classList.toggle('on', keyed);
+  $('kbFixed').disabled = $('kbKeys').disabled = !r;
+  for (const id of ['kbPrev', 'kbSet', 'kbDel', 'kbNext']) $(id).disabled = !keyed;
+  const one = sel.size === 1 ? [...sel][0] : -1;
+  $('kbInfo').textContent =
+    one >= 0 && regions[one] && regions[one].shape === 'stroke'
+      ? '筆ペンの範囲はキーフレーム非対応（固定のみ）'
+      : !r ? '✋ 選択・移動 (V) で枠をクリックすると設定できます'
+        : keyed ? `キー ${r.keys.length}個${keyIndex(r, vN) >= 0 ? '（このフレームにキーあり）' : ''}　枠を動かすと今のフレームにキーが打たれます`
+          : '固定（動画全体で同じ位置）';
+}
+
+// ---- タイムライン (描画式) ----
+// 素の range では「書き出し範囲」も「キーの位置」も見せられないので canvas で描く
+function drawTimeline() {
+  const c = $('vTl');
+  const rect = c.getBoundingClientRect();
+  if (rect.width < 2) return;
+  const W = Math.round(rect.width * DPR), H = Math.round(rect.height * DPR);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const g = c.getContext('2d');
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, rect.width, rect.height);
+  if (!isVideo) return;
+  const pad = 8, w = rect.width, h = rect.height;
+  const last = Math.max(1, vInfo.frames - 1);
+  const X = n => pad + (w - pad * 2) * (n / last);
+  const ty = 5, th = h - 21;
+
+  g.fillStyle = '#15171b'; g.fillRect(pad, ty, w - pad * 2, th);
+  // 書き出し範囲 (明るい帯)
+  g.fillStyle = 'rgba(79,140,255,.30)';
+  g.fillRect(X(vTrim[0]), ty, Math.max(2, X(vTrim[1]) - X(vTrim[0])), th);
+  // 秒の目盛り
+  g.strokeStyle = 'rgba(255,255,255,.14)'; g.lineWidth = 1;
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.font = '9px Consolas, monospace';
+  for (let sec = 0; sec * vInfo.fps <= last; sec++) {
+    const x = Math.round(X(sec * vInfo.fps)) + .5;
+    g.beginPath(); g.moveTo(x, ty); g.lineTo(x, ty + th); g.stroke();
+    if (sec) g.fillText(sec + 's', x + 2, ty + 9);
+  }
+  // キーフレーム (選択中の範囲は効果色で、それ以外は控えめに)
+  const ky = ty + th + 8;
+  regions.forEach((r, i) => {
+    if (!r.keys || !r.keys.length) return;
+    const on = sel.has(i);
+    g.fillStyle = on ? EFF_COLOR[r.effect || 'mosaic'] : 'rgba(255,255,255,.30)';
+    for (const k of r.keys) {
+      const x = X(k[0]), d = on ? 5 : 3.5;
+      g.beginPath(); g.moveTo(x, ky - d); g.lineTo(x + d, ky); g.lineTo(x, ky + d); g.lineTo(x - d, ky); g.closePath(); g.fill();
+    }
+  });
+  // 再生ヘッド
+  const px = Math.round(X(vN)) + .5;
+  g.strokeStyle = '#ff5a5a'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(px, ty - 4); g.lineTo(px, ty + th + 4); g.stroke();
+  g.fillStyle = '#ff5a5a';
+  g.beginPath(); g.moveTo(px - 4, ty - 4); g.lineTo(px + 4, ty - 4); g.lineTo(px, ty + 1); g.closePath(); g.fill();
+}
+
+// ◆ の行を狙ったクリックかどうか。トラック上のクリックは普通のシークのままにする
+function tlHitKey(ev) {
+  if (!isVideo) return null;
+  const rect = $('vTl').getBoundingClientRect();
+  const ky = 5 + (rect.height - 21) + 8;
+  if (Math.abs((ev.clientY - rect.top) - ky) > 9) return null;
+  const n = tlFrame(ev);
+  const tol = Math.max(1, Math.round((vInfo.frames - 1) * 7 / Math.max(1, rect.width - 16)));
+  let best = null;
+  regions.forEach((r, i) => {
+    for (const k of (r.keys || [])) {
+      const d = Math.abs(k[0] - n);
+      // 同じ距離なら選択中の範囲のキーを優先する
+      if (d <= tol && (!best || d < best.d || (d === best.d && sel.has(i)))) best = { i, n: k[0], d };
+    }
+  });
+  return best;
+}
+
+function delKeyAt(i, n) {
+  const r = regions[i];
+  if (!r || !r.keys) return;
+  pushUndo();
+  r.keys = r.keys.filter(k => k[0] !== n);
+  if (!r.keys.length) { delete r.keys; status(`フレーム ${n} のキーを削除しました（キーが無くなったので固定に戻ります）`); }
+  else status(`フレーム ${n} のキーを削除しました`);
+  applyKeys(); requestRender(); updateVideoUI();
+}
+
+function tlFrame(ev) {
+  const rect = $('vTl').getBoundingClientRect(), pad = 8;
+  const f = (ev.clientX - rect.left - pad) / Math.max(1, rect.width - pad * 2);
+  return Math.round(Math.max(0, Math.min(1, f)) * (vInfo.frames - 1));
+}
+
+$('vTl').addEventListener('contextmenu', e => e.preventDefault());
+$('vTl').addEventListener('mousedown', e => {
+  if (!isVideo) return;
+  e.preventDefault();
+  vid.pause();
+  const hit = tlHitKey(e);
+  // ◆ を右クリック = そのキーを削除、左クリック = そのキーへジャンプ (canvas の右クリック削除と同じ流儀)
+  if (hit && e.button === 2) { delKeyAt(hit.i, hit.n); return; }
+  if (hit && e.button === 0) {
+    sel.clear(); sel.add(hit.i);
+    seekFrame(hit.n); requestRender();
+    return;
+  }
+  if (e.button !== 0) return;
+  const go = ev => seekFrame(tlFrame(ev));
+  go(e);
+  const mv = ev => go(ev);
+  const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
+  window.addEventListener('mousemove', mv);
+  window.addEventListener('mouseup', up);
+});
+new ResizeObserver(() => drawTimeline()).observe($('vTl'));
+
 // video の現在フレームを srcCv に取り込む。モザイク層はフレームごとに作り直す
 function grabFrame() {
   if (!isVideo) return;
@@ -695,32 +962,39 @@ function grabFrame() {
 
 const fmtTime = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+// シーク中に次の要求が来たら、終わってから最新の位置へ追いつく
+// (タイムラインをドラッグすると要求が毎回飛んでくるため)
 async function seekFrame(n) {
-  if (!isVideo || vSeeking) return;
-  n = Math.max(0, Math.min(vInfo.frames - 1, Math.round(n)));
+  if (!isVideo) return;
+  seekTarget = Math.max(0, Math.min(vInfo.frames - 1, Math.round(n)));
+  if (vSeeking) return;
   vSeeking = true;
   try {
-    await new Promise(res => {
-      const done = () => { vid.removeEventListener('seeked', done); res(); };
-      vid.addEventListener('seeked', done);
-      // フレームの中央を狙う。境界ちょうどだと前後どちらが返るか処理系任せになる
-      vid.currentTime = Math.min((n + 0.5) / vInfo.fps, Math.max(0, vInfo.duration - 1e-3));
-    });
+    while (seekTarget !== null) {
+      const t = seekTarget; seekTarget = null;
+      await new Promise(res => {
+        const done = () => { vid.removeEventListener('seeked', done); res(); };
+        vid.addEventListener('seeked', done);
+        // フレームの中央を狙う。境界ちょうどだと前後どちらが返るか処理系任せになる
+        vid.currentTime = Math.min((t + 0.5) / vInfo.fps, Math.max(0, vInfo.duration - 1e-3));
+      });
+      vN = t;
+      grabFrame(); applyKeys(); loadOnion(); updateVideoUI(); requestRender();
+    }
   } finally { vSeeking = false; }
-  vN = n;
-  grabFrame(); updateVideoUI(); requestRender();
 }
 
 function playLoop(_now, meta) {
   if (!isVideo || vid.paused || vid.ended) return;
   vN = Math.round(((meta && meta.mediaTime) || vid.currentTime) * vInfo.fps);
-  grabFrame(); composite(); draw(); updateVideoUI();
+  grabFrame(); applyKeys(); composite(); draw(); updateVideoUI();
   if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback(playLoop);
   else requestAnimationFrame(playLoop);
 }
 
 function playPause() {
   if (!isVideo) return;
+  if (vid.paused && onion) toggleOnion();   // 再生中は毎フレーム取得になるので自動で切る
   if (vid.paused) {
     if (vid.ended || vN >= vInfo.frames - 1) vid.currentTime = 0;
     vid.play().then(playLoop).catch(e => status('再生できません: ' + e.message));
@@ -739,21 +1013,86 @@ function updateVideoUI() {
   $('btnDownload').disabled = $('btnServerPreview').disabled = isVideo;
   if (!isVideo) return;
   $('vPlay').textContent = vid.paused ? '▶ 再生' : '⏸ 一時停止';
-  $('vSeek').value = String(vN);
+  $('vOnion').classList.toggle('on', onion);
   $('vPos').textContent =
     `${fmtTime(vN / vInfo.fps)} / ${fmtTime(vInfo.duration)}　f ${vN} / ${vInfo.frames - 1}　${vInfo.fps.toFixed(2)}fps`;
   const full = vTrim[0] === 0 && vTrim[1] === vInfo.frames - 1;
   $('videoBar').classList.toggle('trimmed', !full);
   $('vRange').textContent = full ? '書き出し: 全体'
     : `書き出し: f ${vTrim[0]}–${vTrim[1]}（${vTrim[1] - vTrim[0] + 1}フレーム / ${((vTrim[1] - vTrim[0] + 1) / vInfo.fps).toFixed(2)}秒）`;
+  updateKeyBar();
+  drawTimeline();
 }
 
 $('vPlay').onclick = playPause;
 $('vHome').onclick = () => { vid.pause(); seekFrame(0); };
-$('vSeek').oninput = () => { vid.pause(); seekFrame(+$('vSeek').value); };
 $('vTrimIn').onclick = () => { vTrim = [vN, Math.max(vN, vTrim[1])]; updateVideoUI(); };
 $('vTrimOut').onclick = () => { vTrim = [Math.min(vN, vTrim[0]), vN]; updateVideoUI(); };
 $('vTrimReset').onclick = () => { if (isVideo) { vTrim = [0, vInfo.frames - 1]; updateVideoUI(); } };
+
+// ---- オニオンスキン ----
+// 「どこまで動くか」が見えれば、覆う範囲を1枚の枠で決められる。
+// 前後フレームは <video> を往復シークすると遅いので、サーバーの単フレーム API から取る
+function onionCfg() {
+  const c = ((settings.video || {}).onion) || {};
+  return { frames: c.frames ?? 3, step: c.step ?? 4, opacity: c.opacity ?? 0.32 };
+}
+
+function onionTargets() {
+  const { frames, step } = onionCfg();
+  const out = [];
+  for (let i = 1; i <= frames; i++) {
+    for (const n of [vN - i * step, vN + i * step]) {
+      if (n >= 0 && n < vInfo.frames) out.push({ n, dist: i });
+    }
+  }
+  return out;
+}
+
+function loadOnion() {
+  if (!onion || !isVideo || curIdx < 0) return;
+  const seq = ++onionSeq;
+  for (const { n } of onionTargets()) {
+    if (onionCache.has(n)) continue;
+    const img = new Image();
+    onionCache.set(n, img);
+    img.onload = () => { if (seq === onionSeq && onion) draw(); };
+    img.onerror = () => onionCache.delete(n);
+    img.src = `/api/video/frame?root=${curRoot}&path=${encodeURIComponent(files[curIdx].path)}&n=${n}`;
+  }
+  // 遠いフレームから捨てる (シークして回ると際限なく溜まるため)
+  if (onionCache.size > 120) {
+    for (const k of [...onionCache.keys()].sort((a, b) => Math.abs(a - vN) - Math.abs(b - vN)).slice(60))
+      onionCache.delete(k);
+  }
+}
+
+// 合成済みフレームの上に薄く重ねる。遠いフレームほど薄い
+function drawOnion() {
+  if (!onion || !isVideo) return;
+  const { frames, opacity } = onionCfg();
+  for (const { n, dist } of onionTargets()) {
+    const img = onionCache.get(n);
+    if (!img || !img.complete || !img.naturalWidth) continue;
+    ctx.globalAlpha = opacity * (1 - (dist - 1) / (frames + 1));
+    ctx.drawImage(img, 0, 0, srcCv.width, srcCv.height);
+  }
+  // 残像に埋もれて「今どこか」が分からなくなるので、現在フレームを上から重ねて濃くする
+  ctx.globalAlpha = 0.55;
+  ctx.drawImage(fxCv, 0, 0);
+  ctx.globalAlpha = 1;
+}
+
+function toggleOnion() {
+  if (!isVideo) return;
+  onion = !onion;
+  $('vOnion').classList.toggle('on', onion);
+  if (onion) loadOnion();
+  const { frames, step } = onionCfg();
+  status(onion ? `オニオンスキン: 前後 ${frames} 枚 / ${step} フレーム間隔（設定 video.onion）` : 'オニオンスキン オフ');
+  draw();
+}
+$('vOnion').onclick = toggleOnion;
 
 // 一覧タブから飛んできたとき用。そのファイルのフォルダを開いてから当該画像を選ぶ
 // (←/→ の移動が「同じフォルダの中」で完結するように、編集タブ側の状態を合わせる)
@@ -890,6 +1229,8 @@ function bindFxPanel() {
   $('blurRadius').value = b.radius ?? 6;
   $('brushRadius').value = (fx.brush || (fx.brush = {})).radius ?? 40;
   $('feather').value = fx.feather ?? 0;
+  curMargin = +fx.margin || 0;
+  $('regMargin').value = String(Math.round(curMargin * 100));
   syncFxPanel();
 }
 
@@ -906,6 +1247,8 @@ function syncFxPanel() {
   $('brushHint').textContent = thin ? `⚠ ブロック ${blk}px に対して筆が細く、四角く出ます` : '';
   $('brushHint').style.color = thin ? 'var(--warn)' : '';
   $('featherVal').textContent = $('feather').value + 'px';
+  $('marginPct').textContent = Math.round(curMargin * 100) + '%';
+  $('marginVal').textContent = curMargin > 0 ? '' : '（標準 = 枠どおり）';
   for (const [k, id] of [['mosaic', 'effMosaic'], ['white', 'effWhite'], ['black', 'effBlack']])
     $(id).classList.toggle('on', curEffect === k);
   $('blockHint').textContent = imgLoaded
@@ -923,7 +1266,17 @@ function readFxPanel() {
   fx.blur.enabled = $('blurOn').checked;
   fx.blur.radius = +$('blurRadius').value || 0;
   fx.feather = +$('feather').value || 0;
+  fx.margin = curMargin;
 }
+
+// 覆う範囲は「効果種別」と同じで、範囲ごとの属性。選択中／カーソル下があればそこに効かせる
+function setMargin(m) {
+  curMargin = Math.max(0, Math.min(1, m));
+  const t = activeTargets();
+  if (t.length) { pushUndo(); t.forEach(i => regions[i].margin = curMargin); }
+  syncFxPanel(); requestRender();
+}
+$('regMargin').oninput = () => setMargin(+$('regMargin').value / 100);
 
 ['mosMode', 'mosRatio', 'mosMinPx', 'mosManualPx', 'blurOn', 'blurRadius', 'brushRadius', 'feather']
   .forEach(id => $(id).addEventListener('input', () => { readFxPanel(); syncFxPanel(); requestRender(); }));
@@ -976,6 +1329,14 @@ function buildMosaicLayer() {
   lc.drawImage(sm, 0, 0, bw, bh, 0, 0, w, h);
 }
 
+// server.py の inflate() と同一仕様を保つこと
+function inflate(r) {
+  const m = +r.margin || 0;
+  if (m <= 0) return r;
+  if (r.shape === 'stroke') return { ...r, r: (r.r || 8) * (1 + m) };
+  return { ...r, x: r.x - r.w * m / 2, y: r.y - r.h * m / 2, w: r.w * (1 + m), h: r.h * (1 + m) };
+}
+
 function pathRegion(c, r) {
   c.beginPath();
   if (r.shape === 'ellipse') c.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.abs(r.w) / 2, Math.abs(r.h) / 2, 0, 0, Math.PI * 2);
@@ -1011,7 +1372,8 @@ function composite() {
     mskCv.width = w; mskCv.height = h;
     const mc = mskCv.getContext('2d');
     mc.fillStyle = '#fff';
-    for (const r of rs) {
+    for (const r0 of rs) {
+      const r = inflate(r0);
       if (r.shape === 'stroke') paintStroke(mc, r, '#fff');
       else { mc.fillStyle = '#fff'; pathRegion(mc, r); mc.fill(); }
     }
@@ -1039,10 +1401,15 @@ function resizeCanvas() {
   cv.height = Math.max(1, Math.round(r.height * DPR));
   cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px';
 }
-new ResizeObserver(() => { resizeCanvas(); draw(); }).observe($('cvWrap'));
+new ResizeObserver(() => { resizeCanvas(); if (fitPending && imgLoaded) fitView(); draw(); }).observe($('cvWrap'));
 
+// レイアウト確定前 (幅がまだ 0 に近い) に呼ばれるとスケールが潰れるので、
+// そのときは諦めて ResizeObserver 側でやり直す
+let fitPending = false;
 function fitView() {
   const r = $('cvWrap').getBoundingClientRect();
+  if (r.width < 8 || r.height < 8) { fitPending = true; return; }
+  fitPending = false;
   view.scale = Math.min(r.width / srcCv.width, r.height / srcCv.height) * 0.97;
   view.ox = (r.width - srcCv.width * view.scale) / 2;
   view.oy = (r.height - srcCv.height * view.scale) / 2;
@@ -1052,7 +1419,11 @@ let renderPending = false;
 function requestRender() {
   if (renderPending) return;
   renderPending = true;
-  requestAnimationFrame(() => { renderPending = false; composite(); draw(); renderRegionList(); });
+  requestAnimationFrame(() => {
+    renderPending = false;
+    composite(); draw(); renderRegionList();
+    if (isVideo) { updateKeyBar(); drawTimeline(); }
+  });
 }
 
 function draw() {
@@ -1065,6 +1436,7 @@ function draw() {
   ctx.translate(view.ox, view.oy); ctx.scale(view.scale, view.scale);
   ctx.imageSmoothingEnabled = view.scale < 1;
   ctx.drawImage(fxCv, 0, 0);
+  drawOnion();
   ctx.restore();
 
   const s = view.scale;
@@ -1099,6 +1471,18 @@ function draw() {
       ctx.beginPath();
       if (r.shape === 'ellipse') ctx.ellipse(x + rw / 2, y + rh / 2, Math.abs(rw) / 2, Math.abs(rh) / 2, 0, 0, Math.PI * 2);
       else ctx.rect(x, y, rw, rh);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // 覆う範囲で広げたぶんは「実際に効果がかかる外周」なので、必ず見えるようにする
+    if (+r.margin > 0) {
+      const ib = regionBox(inflate(r));
+      ctx.globalAlpha = strong || i === hover ? 0.8 : 0.4;
+      ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
+      ctx.beginPath();
+      const ix = ib.x * s + view.ox, iy = ib.y * s + view.oy, iw = ib.w * s, ih = ib.h * s;
+      if (r.shape === 'ellipse') ctx.ellipse(ix + iw / 2, iy + ih / 2, Math.abs(iw) / 2, Math.abs(ih) / 2, 0, 0, Math.PI * 2);
+      else ctx.rect(ix, iy, iw, ih);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -1153,7 +1537,7 @@ function renderRegionList() {
     const bb = regionBox(r);
     return `<div data-i="${i}" class="${sel.has(i) ? 'sel' : ''}">
       <span style="color:${EFF_COLOR[r.effect || 'mosaic']}">${SHAPE_MARK[r.shape] || '▭'} ${EFF_MARK[r.effect || 'mosaic']}</span>
-      <span style="color:var(--fg-dim)">${Math.round(bb.w)}×${Math.round(bb.h)}${r.shape === 'stroke' ? ` ⌀${r.r * 2}` : ''}</span>
+      <span style="color:var(--fg-dim)">${Math.round(bb.w)}×${Math.round(bb.h)}${r.shape === 'stroke' ? ` ⌀${Math.round(r.r * 2)}` : ''}${+r.margin > 0 ? ` +${Math.round(r.margin * 100)}%` : ''}${r.keys && r.keys.length ? ` ⏱${r.keys.length}` : ''}</span>
     </div>`;
   }).join('') || '<div style="color:var(--fg-dim);cursor:default">（なし）</div>';
   $('regionList').querySelectorAll('div[data-i]').forEach(d => d.onclick = e => {
@@ -1244,7 +1628,7 @@ cv.addEventListener('mousedown', e => {
     sel.clear();
     pushUndo();
     const p = toImg(sx, sy);
-    regions.push({ shape: 'stroke', r: brushRadius(), pts: [[p.x, p.y]], effect: curEffect });
+    regions.push({ shape: 'stroke', r: brushRadius(), pts: [[p.x, p.y]], effect: curEffect, margin: curMargin });
     drag = { mode: 'paint', i: regions.length - 1 };
     requestRender(); return;
   }
@@ -1255,7 +1639,7 @@ cv.addEventListener('mousedown', e => {
     sel.clear();
     pushUndo();
     const p = toImg(sx, sy);
-    regions.push({ shape: tool === 'ellipse' ? 'ellipse' : 'rect', x: p.x, y: p.y, w: 0, h: 0, effect: curEffect });
+    regions.push({ shape: tool === 'ellipse' ? 'ellipse' : 'rect', x: p.x, y: p.y, w: 0, h: 0, effect: curEffect, margin: curMargin });
     drag = { mode: 'new', i: regions.length - 1, start: p };
     requestRender(); return;
   }
@@ -1335,8 +1719,13 @@ window.addEventListener('mouseup', () => {
     if (r.w < 3 || r.h < 3) { regions.splice(drag.i, 1); undoStack.pop(); dirty = undoStack.length > 0; }
     // 引き終わったら確定。ハンドルを出したままにしないので続けて次の範囲を引ける
     sel.clear();
-  } else if (drag.mode === 'resize') normalize(regions[drag.i]);
-  else if (drag.mode === 'move') drag.orig.forEach(o => normalize(regions[o.i]));
+    // 動画だけは引いた枠を選択したままにする (そのままキーフレームに切り替えられるように)
+    if (isVideo && regions[drag.i]) sel.add(drag.i);
+  } else if (drag.mode === 'resize') { normalize(regions[drag.i]); commitKeys([drag.i]); }
+  else if (drag.mode === 'move') {
+    drag.orig.forEach(o => normalize(regions[o.i]));
+    commitKeys(drag.orig.map(o => o.i));
+  }
   drag = null;
   if (mouse.in) hover = hitRegion(mouse.x, mouse.y);
   requestRender();
@@ -1413,13 +1802,13 @@ function undo() {
   if (!undoStack.length) return;
   redoStack.push(JSON.stringify(regions));
   regions = JSON.parse(undoStack.pop());
-  sel.clear(); dirty = true; requestRender();
+  sel.clear(); dirty = true; applyKeys(); requestRender();
 }
 function redo() {
   if (!redoStack.length) return;
   undoStack.push(JSON.stringify(regions));
   regions = JSON.parse(redoStack.pop());
-  sel.clear(); dirty = true; requestRender();
+  sel.clear(); dirty = true; applyKeys(); requestRender();
 }
 function pasteLast() {
   if (!lastRegions.length) { status('流用できる範囲がありません（1枚編集してから使えます）'); return; }
@@ -1428,6 +1817,7 @@ function pasteLast() {
   regions = regions.concat(structuredClone(lastRegions));
   sel.clear(); for (let i = base; i < regions.length; i++) sel.add(i);
   regions.forEach(normalize);
+  applyKeys();
   status(`前の画像から範囲 ${lastRegions.length} 件を流用しました`);
   requestRender();
 }
@@ -1456,9 +1846,29 @@ async function save() {
 $('btnSave').onclick = save;
 
 // ---- 動画の書き出し（サーバー側でジョブ実行。進捗はポーリングで拾う）----
+// キーが書き出し範囲の端まで無いと、その先は最後のキーの位置で固定されたまま出る。
+// 実際に隠し漏れになる形なので、書き出す前に気づけるようにしておく
+function keyCoverageWarning() {
+  const gaps = [];
+  for (const r of regions) {
+    if (!r.keys || !r.keys.length) continue;
+    const a = r.keys[0][0], b = r.keys[r.keys.length - 1][0];
+    if (a > vTrim[0]) gaps.push(`f ${vTrim[0]}〜${a - 1} は最初のキー(f ${a})の位置のまま`);
+    if (b < vTrim[1]) gaps.push(`f ${b + 1}〜${vTrim[1]} は最後のキー(f ${b})の位置のまま`);
+  }
+  return gaps;
+}
+
 async function exportVideo() {
   if (!regions.length) { $('saveHint').textContent = '範囲が1つもありません'; return; }
   if (vJob) { $('saveHint').textContent = '書き出し中です'; return; }
+  const gaps = keyCoverageWarning();
+  if (gaps.length && !confirm(
+    'キーフレームが書き出し範囲の端まで打たれていません。\n\n' + gaps.join('\n') +
+    '\n\n対象が動いていると、その区間は隠し漏れになります。\nこのまま書き出しますか？')) {
+    $('saveHint').textContent = '書き出しを中止しました（端のフレームにもキーを打ってください）';
+    return;
+  }
   readFxPanel();
   vid.pause();
   $('saveHint').textContent = '書き出しを開始しています...';
@@ -1501,6 +1911,25 @@ async function pollJob() {
   }
   draw();
 }
+
+// 書き出さずに範囲・キーフレームだけ保存する。
+// これが無いと「キーを打っただけで閉じたら消える」ことになる
+async function saveDraft() {
+  if (!isVideo || curIdx < 0) return;
+  if (!regions.length) { $('saveHint').textContent = '範囲が1つもありません'; return; }
+  readFxPanel();
+  try {
+    const r = await api.post('/api/video/regions', {
+      root: curRoot, path: files[curIdx].path, regions, effects: fx,
+      n0: vTrim[0], n1: vTrim[1],
+    });
+    dirty = false;
+    lastRegions = structuredClone(regions);
+    $('saveHint').textContent = `途中保存: ${r.saved}（開き直すとこの状態から続けられます）`;
+    draw();
+  } catch (e) { $('saveHint').textContent = '途中保存エラー: ' + apiErr(e); }
+}
+$('vSaveDraft').onclick = saveDraft;
 
 $('btnCancelExport').onclick = async () => {
   if (!vJob) return;
@@ -1559,6 +1988,7 @@ const SHORTCUTS = [
   ['Ctrl+ホイール（筆ペン中）', '筆の太さ。ズームは Alt+ホイール'],
   ['H', '範囲の枠を常時表示 ⇔ カーソルが乗ったものだけ'],
   ['1 / 2 / 3', 'モザイク / 白ベタ / 黒ベタ（選択中またはカーソル下の範囲を変更）'],
+  ['覆う範囲', '枠を外側に広げて効かせる保険（選択中またはカーソル下の範囲に適用）'],
   ['Ctrl+ホイール', 'カーソル位置を基準にズーム'],
   ['ホイール / Shift+ホイール', '縦 / 横スクロール'],
   ['Space+ドラッグ / 中ドラッグ', '一時パン'],
@@ -1576,7 +2006,14 @@ const SHORTCUTS = [
   ['Shift+[ / Shift+]', 'ブラー半径 −/＋'],
   ['← / →', '前 / 次のファイル'],
   ['P（動画）', '再生 / 一時停止'],
-  [', / .（動画）', '1フレーム戻る / 進む（Shift で10フレーム）'],
+  ['O（動画）', 'オニオンスキン（前後フレームを薄く重ねて動きの幅を見る）'],
+  ['K（動画）', '選択中の範囲に、今のフレームのキーを打つ'],
+  ['タイムライン', 'クリック／ドラッグでシーク。◆＝キーフレーム、明るい帯＝書き出し範囲'],
+  ['タイムラインの ◆ を右クリック', 'そのキーフレームを削除（左クリックでそのキーへジャンプ）'],
+  ['A / D（動画）', '1フレーム戻る / 進む（, / . も同じ）'],
+  ['W / S（動画）', '5フレーム進む / 戻る'],
+  ['Shift+A / Shift+D', '10フレーム戻る / 進む'],
+  ['Shift+W / Shift+S', '50フレーム進む / 戻る'],
   ['Ctrl+B', '左ペイン（フォルダ・サムネイル）の表示 / 非表示'],
   ['Ctrl+G', '一覧・検索タブ ⇔ 編集タブ'],
   ['ペイン境界のドラッグ', 'ペイン幅を変更（ダブルクリックで既定に戻す）'],
@@ -1584,8 +2021,24 @@ const SHORTCUTS = [
   ['Esc', 'オーバーレイを閉じる / 選択解除'],
   ['?', 'このショートカット一覧'],
 ];
-$('helpModal').innerHTML = '<h2>ショートカット</h2><table>' +
+// 動画は手順が分かりにくいので、ショートカット一覧の前に流れを置く
+const VIDEO_GUIDE = [
+  ['① 動画を開く', 'サムネイルに 🎬 が付いているのが mp4。開くと canvas の下にタイムラインが出る'],
+  ['② 動きの幅を見る', '🧅 オニオン (O) で前後のフレームが薄く重なる。対象がどこまで動くかが一目で分かる'],
+  ['③-A 動きが小さいとき', '枠を1つ引き、右ペインの「覆う範囲」を 20〜40% にする。点線が実際に隠れる範囲。これだけで全フレーム覆えることが多い'],
+  ['③-B 動きが大きいとき', '✋ 選択・移動 (V) で枠をクリック → 「⏱ キーフレーム」 → フレームを進めて枠を対象に合わせる。合わせるたびに ◆ がタイムラインに刻まれ、◆ と ◆ の間は自動で補間される'],
+  ['④ 確かめる', '▶ 再生 すると枠が補間どおりに動く。ズレていたらそのフレームで枠を置き直せば、そこがキーになる'],
+  ['⑤ 書き出す範囲', '「⟦ 開始」「終了 ⟧」で現在フレームを端にする（タイムラインの明るい帯が書き出し範囲）。「全体」で戻る'],
+  ['⑥ 書き出し', '🎬 書き出し。原画は上書きせず foo_mosaic.mp4 になる'],
+  ['キーを消す', 'タイムラインの ◆ を右クリック。または そのフレームへ行って 🗑'],
+  ['途中でやめるとき', '💾 途中保存 を押すと範囲とキーフレームだけが mp4 の隣の .json に残る。次に同じ動画を開くと自動で復元される（書き出した場合も同じ .json が残る）'],
+];
+$('helpModal').innerHTML =
+  '<h2>動画の使い方</h2><table>' +
+  VIDEO_GUIDE.map(([k, v]) => `<tr><td style="white-space:nowrap">${k}</td><td>${v}</td></tr>`).join('') +
+  '</table><h2>ショートカット</h2><table>' +
   SHORTCUTS.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>';
+$('vHelp').onclick = () => $('helpOverlay').classList.add('show');
 $('btnHelp').onclick = () => $('helpOverlay').classList.add('show');
 $('helpOverlay').onclick = () => $('helpOverlay').classList.remove('show');
 
@@ -1666,8 +2119,16 @@ window.addEventListener('keydown', e => {
     case 'ArrowRight': openIndex(stepIndex(1)); break;
     // 動画: 再生 / コマ送り (Space はパンに割り当て済みなので P を使う)
     case 'KeyP': if (isVideo) playPause(); break;
-    case 'Comma': if (isVideo) { vid.pause(); seekFrame(vN - (e.shiftKey ? 10 : 1)); } break;
-    case 'Period': if (isVideo) { vid.pause(); seekFrame(vN + (e.shiftKey ? 10 : 1)); } break;
+    case 'KeyO': if (isVideo) toggleOnion(); break;
+    case 'KeyK': if (isVideo) $('kbSet').click(); break;
+    // 動画のコマ送り (左手だけで完結するように WASD)。Shift で刻みを大きくする。
+    // Ctrl+A / Ctrl+D / Ctrl+S は全選択・選択解除・保存で埋まっているので Ctrl は使えない
+    case 'KeyA': stepFrames(e.shiftKey ? -10 : -1); break;
+    case 'KeyD': stepFrames(e.shiftKey ? 10 : 1); break;
+    case 'KeyS': stepFrames(e.shiftKey ? -50 : -5); break;
+    case 'KeyW': stepFrames(e.shiftKey ? 50 : 5); break;
+    case 'Comma': stepFrames(e.shiftKey ? -10 : -1); break;
+    case 'Period': stepFrames(e.shiftKey ? 10 : 1); break;
     default: return;
   }
   e.preventDefault();

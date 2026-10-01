@@ -6,10 +6,6 @@
       "path": "C:\\temp\\sell\\SituationEditor\\output"
     },
     {
-      "label": "[一時] 動作確認用",
-      "path": "C:\\Users\\Sample\\AppData\\Local\\Temp\\claude\\C--temp-sell-SituationEditor\\1b8b8e3b-ebd7-4e86-8627-496ac84ebc00\\scratchpad\\uitest"
-    },
-    {
       "label": "download",
       "path": "C:\\Users\\Sample\\Downloads"
     }
@@ -42,7 +38,8 @@
     },
     "black": {
       "color": "#000000"
-    }
+    },
+    "margin": 0
   },
   "video": {
     "ffmpegDir": "",
@@ -54,7 +51,12 @@
       "-preset",
       "medium"
     ],
-    "audio": "copy"
+    "audio": "copy",
+    "onion": {
+      "frames": 3,
+      "step": 4,
+      "opacity": 0.28
+    }
   },
   "thumb": {
     "size": 180

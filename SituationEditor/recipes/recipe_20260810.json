@@ -1,17 +1,17 @@
 {
   "title": "recipe_20260810",
-  "character": "fujita_kotone",
+  "character": "illya",
   "negative": "標準",
   "seedMode": "fixed",
   "seed": 3207809453,
-  "hiresFix": true,
+  "hiresFix": false,
   "spectrum": true,
   "steps": [
     {
-      "situation": "mesu_milking",
+      "situation": "new_79031",
       "outfit": "normal",
-      "count": 4,
-      "size": "portrait_v",
+      "count": 5,
+      "size": "portrait_h",
       "variationMode": "cycle",
       "face": "kuyashi",
       "variationFaces": {
@@ -19,36 +19,6 @@
         "1": "kuyashi_ecstasy",
         "2": "kuyashi_ecstasy",
         "3": "ero"
-      }
-    },
-    {
-      "situation": "mesu_missionary",
-      "outfit": "normal",
-      "count": 3,
-      "size": "portrait_h",
-      "variationMode": "cycle",
-      "face": "ero",
-      "variationFaces": {
-        "0": "kuyashi_ecstasy"
-      }
-    },
-    {
-      "situation": "zenkagami",
-      "outfit": "normal",
-      "count": 6,
-      "size": "portrait_h",
-      "variationMode": "cycle",
-      "variationFaces": {
-        "1": "naki",
-        "2": "ero",
-        "3": "odoroki",
-        "4": "ero"
-      },
-      "variationClothes": {
-        "1": "torn",
-        "2": "torn",
-        "3": "torn",
-        "4": "torn"
       }
     }
   ]

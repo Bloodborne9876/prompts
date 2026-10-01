@@ -35,9 +35,9 @@
     }
   },
   "generation": {
-    "sampler_name": "Euler a",
+    "sampler_name": "ER SDE",
     "scheduler": "Beta",
-    "steps": 18,
+    "steps": 16,
     "cfg_scale": 2,
     "enable_hr": false,
     "hr_scale": 1.4,

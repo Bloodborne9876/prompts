@@ -1,6 +1,17 @@
 {
   "characters": [
     {
+      "id": "illya",
+      "name": "イリヤ",
+      "series": "prisma_illya",
+      "base": "1girl, solo , illyasviel von einzbern, prisma illya, illyasviel , long hair,red eyes,white hair,blonde hair,grey hair,",
+      "outfits": {
+        "normal": "hair ornament, feather hair ornament, white gloves, magical girl, cape, thighhighs, thigh boots, frilled skirt, pink footwear",
+        "underwear": "white bra, white panties",
+        "school uniform": "homurahara academy school uniform,white shirt ,black skirt ,school uniform,skirt,pleated skirt,"
+      }
+    },
+    {
       "id": "ruruka",
       "name": "森亜るるか",
       "series": "名探偵プリキュア",
@@ -4586,7 +4597,7 @@
       "series": "学マス",
       "base": "1girl, solo, katsuragi lilja",
       "outfits": {
-        "normal": "",
+        "normal": "white jacket, blue sailor collar, blazer, buttons, neck ribbon, blue ribbon, collared shirt, white shirt, long sleeves, sleeve cuffs, high-waist skirt, black skirt, pleated skirt, blue skirt, plaid skirt, school uniform , platinum hair, french braid,",
         "torn": "(torn clothes:1.2)",
         "underwear": "white bra, white panties, underwear only",
         "nude": "completely nude"

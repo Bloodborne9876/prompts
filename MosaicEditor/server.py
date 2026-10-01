@@ -127,6 +127,21 @@ def sidecar_path(dst: Path) -> Path:
     return dst.parent / (dst.name + ".json")
 
 
+def latest_sidecar(src: Path, out_cfg: dict) -> Path | None:
+    """`foo_mosaic.mp4.json` / `foo_mosaic_2.mp4.json` のうち一番新しいものを返す。
+    ベース名だけを見ていると、2回目以降の書き出しや途中保存が拾われず
+    「開き直したら古いキーフレームで復元される」ことになる"""
+    base = output_path(src, out_cfg)
+    suffix = out_cfg.get("suffix", "_mosaic")
+    pat = re.compile(rf"^{re.escape(src.stem)}{re.escape(suffix)}(_\d+)?"
+                     rf"{re.escape(src.suffix)}\.json$", re.IGNORECASE)
+    try:
+        cands = [p for p in base.parent.iterdir() if p.is_file() and pat.match(p.name)]
+    except OSError:
+        return None
+    return max(cands, key=lambda p: p.stat().st_mtime, default=None)
+
+
 def is_output_name(name: str, out_cfg: dict) -> bool:
     """`foo_mosaic.png` / `foo_mosaic_2.png` を一覧から除くための判定"""
     suffix = re.escape(out_cfg.get("suffix", "_mosaic"))
@@ -175,10 +190,25 @@ def compute_block(size, effects: dict) -> int:
     return max(int(m.get("minPx", 4)), max(size) // ratio)
 
 
+def inflate(r: dict) -> dict:
+    """「覆う範囲」= 枠を中心から (1+margin) 倍に広げたもの。
+    追尾・コマ間のズレがあっても対象が隠れるようにする保険。
+    editor.html の inflate() と **同一仕様を保つこと**"""
+    m = float(r.get("margin") or 0)
+    if m <= 0:
+        return r
+    if r.get("shape") == "stroke":
+        return {**r, "r": (r.get("r") or 8) * (1 + m)}
+    w, h = float(r.get("w") or 0), float(r.get("h") or 0)
+    return {**r, "x": float(r.get("x") or 0) - w * m / 2,
+            "y": float(r.get("y") or 0) - h * m / 2, "w": w * (1 + m), "h": h * (1 + m)}
+
+
 def build_mask(size, regions) -> Image.Image:
     mask = Image.new("L", size, 0)
     d = ImageDraw.Draw(mask)
     for r in regions:
+        r = inflate(r)
         shape = r.get("shape")
         if shape == "stroke":
             # 筆ペン: 半径 rad の丸ペンで通った軌跡。
@@ -801,6 +831,28 @@ def api_video_export(body: dict = Body(...)):
     return JOBS[jid]
 
 
+@app.post("/api/video/regions")
+def api_video_regions_save(body: dict = Body(...)):
+    """動画を書き出さずに、範囲・キーフレームだけを保存する (作業の途中保存)。
+    保存先は書き出しと同じ命名のサイドカー JSON なので、開き直せばそのまま復元される"""
+    st = load_settings()
+    out_cfg = {**st.get("output", {}), **(body.get("output") or {})}
+    root = int(body.get("root", 0))
+    src = safe_path(root, body.get("path", ""))
+    if not src.is_file() or not is_video(src):
+        raise HTTPException(404, "動画ファイルが見つかりません")
+    info = probe_video(src)
+    side = sidecar_path(output_path(src, out_cfg))   # mp4 本体は作らず名前だけ借りる
+    side.parent.mkdir(parents=True, exist_ok=True)
+    side.write_text(json.dumps(
+        {"source": src.name, "draft": True, "fps": info["fps"],
+         "n0": int(body.get("n0", 0)), "n1": int(body.get("n1", info["frames"] - 1)),
+         "regions": body.get("regions") or [], "effects": body.get("effects") or {}},
+        ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True, "saved": side.name,
+            "path": side.relative_to(root_dir(root)).as_posix()}
+
+
 @app.get("/api/video/job/{jid}")
 def api_video_job(jid: str):
     job = JOBS.get(jid)
@@ -887,15 +939,15 @@ def api_regions(root: int = 0, path: str = ""):
     target = src if is_output_name(src.name, st.get("output", {})) \
         else output_path(src, st.get("output", {}))
     if is_video(src):
-        side = sidecar_path(target)
-        if not side.exists():
+        side = latest_sidecar(src, st.get("output", {}))
+        if not side:
             return {"found": False, "regions": []}
         try:
             data = json.loads(side.read_text(encoding="utf-8"))
         except Exception:
             return {"found": False, "regions": []}
-        return {"found": True, "from": target.name, "regions": data.get("regions") or [],
-                "effects": data.get("effects") or {},
+        return {"found": True, "from": side.name, "draft": bool(data.get("draft")),
+                "regions": data.get("regions") or [], "effects": data.get("effects") or {},
                 "n0": data.get("n0", 0), "n1": data.get("n1")}
     if not target.exists():
         return {"found": False, "regions": []}
