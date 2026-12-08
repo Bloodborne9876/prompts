@@ -293,7 +293,7 @@
     <div class="row" style="margin-top:8px">
       <div style="flex:0 0 160px"><label>サイズ</label><select id="frSize"></select></div>
       <div style="flex:0 0 100px"><label>枚数</label><input type="number" id="frCount" value="1" min="1" max="50" style="width:70px"></div>
-      <div style="flex:0 0 110px"><label title="ComfyUI で1回の生成に何枚まとめるか (枚数をこの単位で分割)。同じバッチ内はワイルドカード展開が共通、2枚目以降は seed 単独で再現不可">同時生成</label><input type="number" id="frBatch" value="1" min="1" max="8" style="width:70px"></div>
+      <div style="flex:0 0 110px"><label title="ComfyUI で1回の生成に何枚まとめるか (枚数をこの単位で分割)。同じバッチ内はワイルドカード展開が共通、2枚目以降は seed 単独で再現不可。シード指定時は無効 (指定 seed で1枚ずつ生成)">同時生成</label><input type="number" id="frBatch" value="1" min="1" max="8" style="width:70px"></div>
       <div style="flex:0 0 150px"><label>Step数（構図確認用に低めも可）</label>
         <span style="display:inline-flex;align-items:center;gap:4px">
           <input type="number" id="frSteps" min="1" max="150" style="width:70px">

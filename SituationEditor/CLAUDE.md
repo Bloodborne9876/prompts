@@ -27,7 +27,7 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 - 結果の PNG に `build_infotext()` で A1111 形式 infotext を合成して `parameters` チャンクに書く (ギャラリー/PNG情報が依存)。ComfyUI の `prompt` チャンクも残す
 - `previewOnly: true` で SaveImage を PreviewImage に差し替え、ComfyUI 側 output との二重保存を避ける
 - `seed < 0` は送信前にサーバーで確定する (ComfyUI はシードを返さないため)
-- バッチ生成: `recipe.batchSize` (フリータブの「同時生成」) > 1 なら、`run_generation()` がプロンプト/サイズ/steps/folder が同じ連続ジョブをまとめ、1ジョブで `batch` ノードに枚数を入れて生成する。バッチ内は先頭ジョブの seed を共有し、infotext に `Batch size` / `Batch pos` を入れる (2枚目以降は seed 単独で再現不可)。ワイルドカード展開もバッチ内で共通。WebUI バックエンドでは無視
+- バッチ生成: `recipe.batchSize` (フリータブの「同時生成」) > 1 なら、`run_generation()` がプロンプト/サイズ/steps/folder が同じで seed がランダム (<0) の連続ジョブをまとめ (seed 指定ジョブはまとめず1枚ずつ)、1ジョブで `batch` ノードに枚数を入れて生成する。バッチ内は先頭ジョブの seed を共有し、infotext に `Batch size` / `Batch pos` を入れる (2枚目以降は seed 単独で再現不可)。ワイルドカード展開もバッチ内で共通。WebUI バックエンドでは無視
 - モデル共有は `ComfyUI/extra_model_paths.yaml` で WebUI の `models` を参照
 - `scripts/Invoke-Generate.ps1` / `verify_shift.py` は WebUI 専用
 

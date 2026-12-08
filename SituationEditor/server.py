@@ -685,7 +685,12 @@ def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bo
         try:
             created = client.submit(wf)
             break
+        except requests.ReadTimeout as e:
+            # 送信後の応答待ちタイムアウトはプロキシ側でジョブが作られている可能性があるので再送しない (二重生成防止)
+            raise ComfyError(f"ComfyUI API ({client.base}) へのジョブ投入が応答待ちでタイムアウトしました。"
+                             f"ジョブが実行されている可能性があるので ComfyUI 側を確認してください: {e}")
         except (requests.ConnectionError, requests.Timeout) as e:
+            # 接続できていない (ConnectTimeout 含む) のでジョブは作られていない → 再試行してよい
             if attempt == 2 or JOB["stop"]:
                 raise ComfyError(f"ComfyUI API ({client.base}) に接続できません。comfy-api-proxy を起動してください: {e}")
             time.sleep(10 * (attempt + 1))
@@ -695,12 +700,11 @@ def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bo
             time.sleep(10 * (attempt + 1))
     job_id = created["id"]
     JOB["comfy_job"] = job_id
+    terminal = False   # ComfyUI 側でジョブが終わった (成功/失敗/取消/期限切れ) か。終わっていないまま抜けたら cancel する
     try:
-        if JOB["stop"]:
-            client.cancel(job_id)
         deadline = time.time() + float(cfg.get("timeoutSec", 900))
         poll = float(cfg.get("pollSec", 1.0))
-        cancel_sent = JOB["stop"]
+        cancel_sent = False
         while True:
             if JOB["stop"] and not cancel_sent:
                 try:
@@ -710,6 +714,7 @@ def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bo
                 cancel_sent = True
             g = client.get(job_id)
             st = g["status"]
+            terminal = st in ("succeeded", "failed", "canceled", "expired")
             if st == "succeeded":
                 break
             if st in ("canceled", "expired"):
@@ -727,6 +732,12 @@ def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bo
         node_id = meta["output_id"] if any(o["node_id"] == meta["output_id"] for o in outs) else outs[0]["node_id"]
         raws = [client.fetch(o) for o in outs if o["node_id"] == node_id]
     finally:
+        if not terminal:
+            # タイムアウト / ポーリング失敗などで見捨てるジョブは GPU を使い続けないよう取り消す
+            try:
+                client.cancel(job_id)
+            except Exception:
+                pass
         JOB["comfy_job"] = ""
 
     populated = ""
@@ -772,9 +783,14 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
         h = seed_hash(date_str, seed)
         return any((work_dir / folder).glob(f"{date_str}_*_{seed}_{h}.png"))
 
-    # バッチ生成 (comfyui のみ): プロンプト/サイズ等が同じ連続ジョブを最大 batchSize 件まとめて1回で生成する
+    # バッチ生成 (comfyui のみ): プロンプト/サイズ等が同じ連続ジョブを最大 batchSize 件まとめて1回で生成する。
+    # バッチ内は先頭の seed を共有するため、まとめるのは seed がランダム (<0) のジョブだけ。
+    # seed 指定のジョブはそれぞれの seed で1枚ずつ生成する (seed が失われず、resume の既存判定も効く)
     batch_max = max(1, int(recipe.get("batchSize") or 1)) if backend == "comfyui" else 1
     batch_keys = ("prompt", "negative", "width", "height", "steps", "folder")
+
+    def batchable(a, b):
+        return a["seed"] < 0 and b["seed"] < 0 and all(a.get(k) == b.get(k) for k in batch_keys)
 
     t0 = time.time()
     generated = 0
@@ -796,7 +812,7 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
 
             group = [j]
             while (len(group) < batch_max and i + len(group) < len(jobs)
-                   and all(jobs[i + len(group)].get(k) == j.get(k) for k in batch_keys)):
+                   and batchable(j, jobs[i + len(group)])):
                 group.append(jobs[i + len(group)])
             i += len(group)
 
@@ -1233,7 +1249,9 @@ def api_generate_free(body: dict = Body(...)):
         GEN_SEQ += 1
         head = prompt.replace("\n", " ")[:40]
         seed_txt = str(seed_val) if seed_val >= 0 else "random"
-        batch_txt = f" batch{recipe['batchSize']}" if recipe["batchSize"] > 1 and settings.get("backend") == "comfyui" else ""
+        # seed 指定時はバッチにまとめない (run_generation の batchable 参照) ので表示もしない
+        batch_txt = (f" batch{recipe['batchSize']}"
+                     if recipe["batchSize"] > 1 and seed_val < 0 and settings.get("backend") == "comfyui" else "")
         label = f"{head} [{size_key} x{count}{batch_txt} seed={seed_txt}]"
         entry = {"id": GEN_SEQ, "label": label, "recipe": recipe,
                  "settings": settings, "jobs": jobs, "mode": "free", "resume": False, "to_test": False}
