@@ -1,5 +1,32 @@
 {
   "apiUrl": "http://127.0.0.1:7860",
+  "backend": "comfyui",
+  "comfy": {
+    "baseUrl": "http://127.0.0.1:8189",
+    "comfyUrl": "http://127.0.0.1:8188",
+    "token": "",
+    "workflow": "txt2img.json",
+    "workflowHires": "txt2img_hires.json",
+    "previewOnly": true,
+    "timeoutSec": 900,
+    "pollSec": 1.0,
+    "nodes": {
+      "positive": "POSITIVE",
+      "negative": "NEGATIVE",
+      "seed": "シード",
+      "width": "Width",
+      "height": "Height",
+      "steps": "Steps",
+      "cfg": "CFG",
+      "hires": "HiresFix",
+      "lora": "Power Lora Loader (rgthree)",
+      "batch": "Batch Size",
+      "output": "画像を保存",
+      "hiresSteps": "Hires Steps",
+      "hiresDenoise": "Hires Denoise",
+      "hiresCfg": "Hires CFG"
+    }
+  },
   "qualityHeader": "best quality, score_7",
   "commonTail": "",
   "defaultNegative": "標準",
