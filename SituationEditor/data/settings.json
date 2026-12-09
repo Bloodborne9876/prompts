@@ -9,7 +9,7 @@
     "workflowHires": "txt2img_hires.json",
     "previewOnly": true,
     "timeoutSec": 900,
-    "pollSec": 1.0,
+    "pollSec": 1,
     "nodes": {
       "positive": "POSITIVE",
       "negative": "NEGATIVE",
@@ -88,27 +88,27 @@
     "shift": 2
   },
   "outfitTemplates": {
-    "normal": "",
-    "underwear": "white bra, white panties",
-    "nude": "completely nude"
+    "normal": ""
   },
-  "clothesStateTags": {
-    "torn": {
-      "label": "💥 破れ服",
-      "tag": "torn clothes, nipples"
-    },
-    "torn_bra": {
-      "label": "💥 破れ服(下着あり)",
-      "tag": "torn clothes, nipples , white bra"
-    },
-    "open": {
-      "label": "👐 はだけ",
-      "tag": "open clothes, nipples"
-    },
-    "open_bra": {
-      "label": "👐 はだけ(下着あり)",
-      "tag": "open clothes, nipples , white bra"
-    }
+  "clothesStateTags": {},
+  "situationCategories": [
+    "日常",
+    "屋内",
+    "屋外",
+    "イベント",
+    "アクション",
+    "季節",
+    "その他"
+  ],
+  "llm": {
+    "baseUrl": "http://127.0.0.1:8080/v1",
+    "model": "",
+    "apiKey": "",
+    "temperature": 0.7,
+    "maxTokens": 1500,
+    "timeoutSec": 300,
+    "variationCount": 4,
+    "promptDir": "llm"
   },
   "editorPort": 8861,
   "tagsDir": "C:\\sd-webui-forge-neo\\extensions\\a1111-sd-webui-tagcomplete\\tags",

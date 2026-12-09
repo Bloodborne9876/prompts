@@ -69,6 +69,24 @@
   .help-modal code { background: var(--bg3); padding: 1px 5px; border-radius: 3px; font-size: 12px; }
   .help-modal pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; font-size: 12px; color: #b9d4a3; }
   .help-btn { padding: 5px 10px; }
+  /* LLM作成タブ */
+  .llm-sec { max-width: 1200px; margin-bottom: 18px; }
+  .llm-sec-head { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .llm-sec-head h3 { margin: 0; font-size: 15px; }
+  .llm-row { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px 10px; margin-bottom: 8px; }
+  .llm-row.registered { border-color: var(--ok); }
+  .llm-row .llm-result { border-top: 1px dashed var(--border); margin-top: 8px; padding-top: 4px; }
+  .llm-state { font-size: 12px; border-radius: 10px; padding: 1px 8px; background: var(--bg3); color: var(--fg-dim); }
+  .llm-state.sending { background: var(--accent2); color: #fff; }
+  .llm-state.done { background: #2d4a3a; color: #bfe8cf; }
+  .llm-state.error { background: #4a2626; color: #ffbcbc; }
+  .llm-state.registered { background: var(--ok); color: #fff; }
+  .llm-warn { font-size: 12px; margin: 2px 0; }
+  .llm-warn.blocked { color: var(--danger); }
+  .llm-warn.unknown { color: var(--warn); }
+  .llm-warn.info { color: var(--fg-dim); }
+  .llm-outfit-row { display: flex; gap: 6px; margin-bottom: 4px; }
+  .llm-inline { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
 </style>
 </head>
 <body>
@@ -79,6 +97,7 @@
     <button data-tab="situations">シチュエーション</button>
     <button data-tab="faces">表情</button>
     <button data-tab="characters">キャラ</button>
+    <button data-tab="llm">🤖 LLM作成</button>
     <button data-tab="settings">設定</button>
     <button data-tab="free">フリー</button>
     <button data-tab="gallery">ギャラリー</button>
@@ -137,14 +156,14 @@
     <span class="hint" style="margin-left:auto">生成: <code class="cmd" id="rCmd"></code></span>
   </div>
   <table id="stepTable">
-    <thead><tr><th></th><th>#</th><th>シチュエーション</th><th>服装</th><th>破れ/はだけ</th><th>表情</th><th>枚数</th><th>サイズ</th><th>variation</th><th>シード</th><th>テスト</th><th></th></tr></thead>
+    <thead><tr><th></th><th>#</th><th>シチュエーション</th><th>服装</th><th>服装状態</th><th>表情</th><th>枚数</th><th>サイズ</th><th>variation</th><th>シード</th><th>テスト</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
   <div class="toolbar" style="margin-top:8px">
     <button class="ghost" id="stepAdd">＋ step 追加</button>
     <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
     <select id="stepTagFilter" style="min-width:180px"><option value="">タグから一括生成…</option></select>
-    <button class="danger" id="stepTagApply" title="既存の step を全て削除し、選択タグを持つ全シチュエーションをフェーズ順（導入→…→アフター）で置き換えます">🏷 反映</button>
+    <button class="danger" id="stepTagApply" title="既存の step を全て削除し、選択タグを持つ全シチュエーションをカテゴリ順で置き換えます">🏷 反映</button>
     <span class="hint" id="stepTagHint"></span>
     <span class="hint">行をドラッグで並び替え（並び順 = ストーリー進行 = カテゴリ連番）</span>
   </div>
@@ -192,7 +211,7 @@
       <div class="row">
         <div><label>id（ファイル名に使用 / 半角英数）</label><input type="text" id="sId"></div>
         <div><label>表示名</label><input type="text" id="sName"></div>
-        <div><label>フェーズ（ストーリー進行）</label><select id="sPhase"></select></div>
+        <div><label>カテゴリ</label><select id="sCategory"></select></div>
         <div><label>タグ（カンマ区切り / フィルタ用）</label><input type="text" id="sTags"></div>
       </div>
       <label>base（このシチュエーション共通のタグ）</label>
@@ -201,7 +220,7 @@
       <textarea id="sVars" rows="14" spellcheck="false" class="tagcomp"></textarea>
       <div class="row">
         <div><label>メモ（運用ノート / 生成には使われない）</label><input type="text" id="sNotes"></div>
-        <div style="flex:0 0 280px"><label>追加ネガティブ（このシチュエーションのみ）</label><input type="text" id="sNegExtra" placeholder="例: 1boy, penis" class="tagcomp"></div>
+        <div style="flex:0 0 280px"><label>追加ネガティブ（このシチュエーションのみ）</label><input type="text" id="sNegExtra" placeholder="例: text, watermark" class="tagcomp"></div>
       </div>
       <div class="row">
         <div><label>既定の服装</label><select id="sOutfit"></select></div>
@@ -260,6 +279,8 @@
       </div>
       <label>base（1girl, solo, LoRA, キャラタグ, 髪・目など固定タグ）</label>
       <textarea id="cBase" rows="4" class="tagcomp"></textarea>
+      <label>説明（外見・雰囲気の自然文。🤖 LLM作成タブでシチュエーション/服装を依頼するときに LLM へ渡される）</label>
+      <textarea id="cDesc" rows="2"></textarea>
       <label>服装パターン（key = レシピで指定する名前）</label>
       <div id="cOutfits"></div>
       <div class="toolbar">
@@ -270,6 +291,29 @@
   </div>
 </main>
 
+<!-- ============ LLM作成 ============ -->
+<main id="tab-llm">
+  <div class="toolbar">
+    <span>LLM: <span id="llmConn" class="hint">未確認</span></span>
+    <select id="llmModel" style="min-width:220px" title="送信に使うモデル（空 = 設定タブの llm.model、それも空なら読み込まれている先頭のモデル）"><option value="">（既定のモデル）</option></select>
+    <button class="ghost" id="llmCheck">🔌 接続確認</button>
+    <button class="ghost help-btn" data-help="llm" title="使い方">❓</button>
+    <span class="hint">送信先は設定タブの <code>llm.baseUrl</code>、依頼文のテンプレートは <code>data/llm/*.md</code></span>
+  </div>
+  <section class="llm-sec">
+    <div class="llm-sec-head"><h3>👤 キャラ</h3><button class="ghost" data-llm-add="character">＋ 追加</button><span class="hint">作品名とキャラ名から、外見タグ・服装パターン・説明を作る</span></div>
+    <div id="llmRows-character"></div>
+  </section>
+  <section class="llm-sec">
+    <div class="llm-sec-head"><h3>👗 服装</h3><button class="ghost" data-llm-add="outfit">＋ 追加</button><span class="hint">登録済みキャラに服装パターンを足す</span></div>
+    <div id="llmRows-outfit"></div>
+  </section>
+  <section class="llm-sec">
+    <div class="llm-sec-head"><h3>🎬 シチュエーション</h3><button class="ghost" data-llm-add="situation">＋ 追加</button><button class="ghost" data-llm-genall="situation" title="受信済み（未登録）の結果を、各行の枚数ずつまとめてフリー生成キューに積む">🎨 未登録の結果をまとめて生成</button><span class="hint">キャラ・服装・状況の説明から、base / variations などを作る</span></div>
+    <div id="llmRows-situation"></div>
+  </section>
+</main>
+
 <!-- ============ フリー ============ -->
 <main id="tab-free">
   <div style="max-width:900px">
@@ -278,6 +322,11 @@
     <label>ネガティブプロンプト</label>
     <div class="row" style="align-items:end;gap:8px;margin-bottom:4px">
       <div style="flex:0 0 180px"><label style="margin:0">プリセット</label><select id="frNegPreset"></select></div>
+      <button class="ghost" id="frNegSave" title="下の欄の内容で、選択中のプリセットを上書き保存（settings.json の negativePresets）">💾 上書き保存</button>
+      <button class="ghost" id="frNegSaveAs" title="下の欄の内容を、名前を付けて新しいプリセットとして保存">＋ 新規保存</button>
+      <button class="ghost" id="frNegDefault" title="選択中のプリセットを既定 (defaultNegative) にする。レシピの新規作成時・フリータブ初期表示で使われる">★ 既定にする</button>
+      <button class="danger" id="frNegDel" title="選択中のプリセットを削除">削除</button>
+      <span class="hint" id="frNegHint"></span>
     </div>
     <textarea id="frNeg" rows="3" class="tagcomp"></textarea>
     <div class="row" style="margin-top:8px;align-items:end;gap:6px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 10px">
@@ -357,7 +406,7 @@
   </div>
   <div id="galTagPanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <input type="text" id="galTagQuery" placeholder="タグ検索：カンマ区切りでAND、-tag で除外（例: 1girl, spread legs, -loli）" style="flex:1;min-width:260px">
+      <input type="text" id="galTagQuery" placeholder="タグ検索：カンマ区切りでAND、-tag で除外（例: 1girl, outdoors, -monochrome）" style="flex:1;min-width:260px">
       <button class="ghost" id="galTagClear" title="絞り込みを解除">✕ クリア</button>
       <button class="ghost" id="galTagReindex" title="タグインデックスを作り直す（更新しても反映されないときに）">♻ 再構築</button>
     </div>
@@ -373,7 +422,7 @@
 
 <!-- ============ 設定 ============ -->
 <main id="tab-settings">
-  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除 / <code>galleryExtraDirs</code>: ギャラリータブに <code>output/</code> 以外のフォルダも表示する。<code>[{"name": "表示名", "path": "C:\\path\\to\\dir"}, ...]</code> の形式。保存後は再読み込み不要、ギャラリータブの「更新」で反映）。</p>
+  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除 / <code>galleryExtraDirs</code>: ギャラリータブに <code>output/</code> 以外のフォルダも表示する。<code>[{"name": "表示名", "path": "C:\\path\\to\\dir"}, ...]</code> の形式。保存後は再読み込み不要、ギャラリータブの「更新」で反映 / <code>situationCategories</code>: シチュエーションのカテゴリ候補（末尾がどれにも当てはまらないときの受け皿） / <code>llm</code>: 🤖 LLM作成タブの接続先 <code>baseUrl</code>・<code>model</code>・<code>temperature</code>・<code>maxTokens</code>・<code>timeoutSec</code>・<code>variationCount</code>）。ネガティブプリセットはフリータブからも編集できます。</p>
   <div class="toolbar"><button class="primary" id="setSave">保存</button><span class="hint" id="setHint"></span></div>
   <textarea id="setJson" rows="30" spellcheck="false" style="font-size:12px"></textarea>
 </main>
@@ -382,6 +431,7 @@
 'use strict';
 // ===== 状態 =====
 let settings = null, characters = [], situations = [], faces = [], styles = [];
+let llmRequests = [];        // llm_requests.json: LLM作成タブの依頼行
 let tagPrompts = {}, tagNegatives = {};   // situations.json 付随: タグ共通の追加プロンプト/ネガティブ
 let recipes = {};            // name(拡張子なし) -> object
 let curRecipeName = null;
@@ -406,6 +456,8 @@ async function loadAll() {
   { const situData = await api.get('/api/data/situations'); situations = situData.situations; tagPrompts = situData.tagPrompts || {}; tagNegatives = situData.tagNegatives || {}; }
   faces = (await api.get('/api/data/faces')).faces;
   try { styles = (await api.get('/api/data/styles')).styles || []; } catch { styles = []; }
+  try { llmRequests = (await api.get('/api/data/llm_requests')).requests || []; } catch { llmRequests = []; }
+  llmRequests.forEach(r => { if (r.status === 'sending' || r.status === 'queued') r.status = r.result ? 'done' : 'idle'; });   // 送信途中で閉じた行
   recipes = await api.get('/api/recipes');
   $('welcome').style.display = 'none';
   status(`読込完了: キャラ ${characters.length} / シチュエーション ${situations.length} / 表情 ${faces.length} / レシピ ${Object.keys(recipes).length}`);
@@ -428,18 +480,19 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
       $('setJson').value = JSON.stringify(settings, null, 2);
       $('setHint').textContent = 'ディスクから再読込しました';
       $('setHint').className = 'hint';
-      renderSituList(); refreshRecipeTab();
+      renderSituList(); refreshRecipeTab(); refreshNegPresetSelects();
     } catch (e) { $('setHint').textContent = '再読込エラー: ' + e.message; $('setHint').className = 'hint error'; }
   }
   else if (b.dataset.tab === 'situations') { renderSituList(); if (curSitu) renderSituDetail(); if ($('sTagPromptPanel').style.display !== 'none') renderTagPromptPanel(); }
   else if (b.dataset.tab === 'characters') { renderCharList(); if (curChar) renderCharDetail(); }
   else if (b.dataset.tab === 'faces') { renderFaceList(); if (curFace) renderFaceDetail(); }
   else if (b.dataset.tab === 'recipes') { refreshRecipeTab(); }
+  else if (b.dataset.tab === 'llm') { renderLlmTab(); if (!llmChecked) llmCheckConnection(); }
 });
 document.querySelector('.tabs button').click();
 
 function initAll() {
-  renderSituList(); renderFaceList(); renderCharList(); initRecipeTab(); initFreeTab();
+  renderSituList(); renderFaceList(); renderCharList(); initRecipeTab(); initFreeTab(); renderLlmTab();
   $('setJson').value = JSON.stringify(settings, null, 2);
 }
 
@@ -466,10 +519,10 @@ function composePrompt(char, outfitKey, situ, variation, faceTags, clothesTag) {
     joinTags(faceTags || '', tagCommonPrompt(situ, tagPrompts), situ.base, variation, settings.commonTail)
   ].filter(b => b && b.trim()).join(sep);
 }
-// ===== 破れ/はだけ (settings.clothesStateTags で自由にキーを追加できる) =====
+// ===== 服装状態 (settings.clothesStateTags で自由にキーを追加できる) =====
 // settings.clothesStateTags は { キー: { label: "ComboBoxの表示名", tag: "追加する実タグ" } } の形式。
 // 後方互換: 値が文字列だけの場合は tag として扱い、label はキー名をそのまま使う
-// (例) "torn_bra": { "label": "💥 破れ服(下着あり)", "tag": "torn clothes, nipples, white bra" }
+// (例) "wet": { "label": "💧 濡れ", "tag": "wet clothes" }
 function clothesStateEntry(key) {
   if (!key) return null;
   const raw = settings.clothesStateTags && settings.clothesStateTags[key];
@@ -477,7 +530,7 @@ function clothesStateEntry(key) {
   if (typeof raw === 'string') return { label: key, tag: raw };
   return { label: raw.label || key, tag: raw.tag || '' };
 }
-// 破れ/はだけキー → ComboBox表示ラベル（キーなし/未知のキーにも対応）
+// 服装状態キー → ComboBox表示ラベル（キーなし/未知のキーにも対応）
 function clothesStateLabel(state) {
   if (!state) return '⬜ 通常（タグ追加なし）';
   const e = clothesStateEntry(state);
@@ -495,7 +548,7 @@ function clothesStateOptionsHtml(selectedValue) {
     return `<option value="${k}" title="${(e.tag || '').replace(/"/g, '&quot;')}" ${k === selectedValue ? 'selected' : ''}>${e.label}</option>`;
   }).join('');
 }
-// 破れ/はだけの状態を解決 (server.py resolve_jobs と同一仕様)
+// 服装状態の状態を解決 (server.py resolve_jobs と同一仕様)
 // variationClothes[行番号](行ごと上書き。'none'=タグなしに強制 / それ以外はキー名) > st.clothesState(stepの既定キー) > ''(タグなし)
 function resolveClothesState(st, varIdx) {
   const override = st.variationClothes && st.variationClothes[varIdx];
@@ -520,8 +573,10 @@ function resolveFaceTags(st, situ, varIdx) {
   return faces.find(f => f.id === key)?.tags || '';
 }
 const slugOk = s => /^[a-z0-9_]+$/.test(s);
-const PHASES = ['導入', '序盤', '中盤', '終盤', 'アフター', '演出', 'その他'];
-const phaseOf = s => PHASES.includes(s.phase) ? s.phase : 'その他';
+// シチュエーションのカテゴリ候補 (settings.situationCategories で編集。末尾が「どれにも当てはまらない」受け皿)
+const categories = () => (settings.situationCategories && settings.situationCategories.length) ? settings.situationCategories : ['その他'];
+const defaultCategory = () => categories()[categories().length - 1];
+const categoryOf = s => { const c = s.category ?? s.phase; return categories().includes(c) ? c : defaultCategory(); };
 // 重複id検出 (situations/faces の保存前チェックで共用)
 const dupId = arr => { const ids = arr.map(x => x.id); return ids.find((v, i) => ids.indexOf(v) !== i); };
 // 全キャラの服装キー一覧 (normal を含む) — シチュタブ・シチュエーション化ウィザードの服装selectで共用
@@ -568,8 +623,8 @@ function renderSituList() {
   const tag = tagSel.value;
 
   const list = $('sList'); list.innerHTML = '';
-  PHASES.forEach(ph => {
-    const items = situations.filter(s => phaseOf(s) === ph)
+  categories().forEach(ph => {
+    const items = situations.filter(s => categoryOf(s) === ph)
       .filter(s => !tag || (s.tags || []).includes(tag))
       .filter(s => !q || `${s.name} ${s.id} ${(s.tags || []).join(' ')}`.toLowerCase().includes(q));
     if (!items.length) return;
@@ -586,17 +641,17 @@ function renderSituList() {
       list.appendChild(d);
     });
   });
-  // 服装/サイズ/フェーズ select の選択肢
+  // 服装/サイズ/カテゴリ select の選択肢
   $('sOutfit').innerHTML = allOutfitKeys().map(k => `<option>${k}</option>`).join('');
   $('sFace').innerHTML = faceOptions(null, false);
   $('sSize').innerHTML = Object.keys(settings.sizes).map(k => `<option>${k}</option>`).join('');
-  $('sPhase').innerHTML = PHASES.map(p => `<option>${p}</option>`).join('');
+  $('sCategory').innerHTML = categories().map(p => `<option>${p}</option>`).join('');
   // 上記 innerHTML 再構築で選択状態が失われるため、curSitu の値で復元する
   if (curSitu) {
     $('sOutfit').value = curSitu.defaultOutfit || 'normal';
     $('sFace').value = curSitu.defaultFace || 'none';
     $('sSize').value = curSitu.defaultSize || 'portrait_v';
-    $('sPhase').value = phaseOf(curSitu);
+    $('sCategory').value = categoryOf(curSitu);
   }
 }
 $('sFilter').oninput = renderSituList;
@@ -641,7 +696,7 @@ $('sTagPromptSave').onclick = async () => {
 function renderSituDetail() {
   const s = curSitu; if (!s) return;
   $('sId').value = s.id; $('sName').value = s.name;
-  $('sPhase').value = phaseOf(s);
+  $('sCategory').value = categoryOf(s);
   $('sTags').value = (s.tags || []).join(', ');
   $('sBase').value = s.base || '';
   $('sVars').value = s.variations.join('\n');
@@ -657,7 +712,7 @@ function saveSituForm() {   // フォーム → オブジェクト反映
   const id = $('sId').value.trim();
   if (id && slugOk(id)) s.id = id;
   s.name = $('sName').value.trim() || s.name;
-  s.phase = $('sPhase').value;
+  s.category = $('sCategory').value; delete s.phase;
   s.tags = $('sTags').value.split(',').map(t => t.trim()).filter(Boolean);
   s.base = $('sBase').value.trim();
   s.variations = $('sVars').value.split('\n').map(v => v.trim()).filter(Boolean);
@@ -665,14 +720,14 @@ function saveSituForm() {   // フォーム → オブジェクト反映
   s.negativeExtra = $('sNegExtra').value.trim();
   s.defaultOutfit = $('sOutfit').value; s.defaultFace = $('sFace').value; s.defaultSize = $('sSize').value;
 }
-['sId','sName','sPhase','sTags','sBase','sVars','sNotes','sNegExtra','sOutfit','sFace','sSize'].forEach(id => $(id).addEventListener('change', () => { saveSituForm(); renderSituList(); }));
+['sId','sName','sCategory','sTags','sBase','sVars','sNotes','sNegExtra','sOutfit','sFace','sSize'].forEach(id => $(id).addEventListener('change', () => { saveSituForm(); renderSituList(); }));
 
 wireCrud({
   newBtn: 'sNew', dupBtn: 'sDup', delBtn: 'sDel',
   arr: () => situations, setArr: a => situations = a,
   cur: () => curSitu, setCur: v => curSitu = v,
   saveForm: saveSituForm, renderList: renderSituList, renderDetail: renderSituDetail,
-  makeNew: () => ({ id: 'new_' + Date.now() % 100000, name: '新規シチュエーション', phase: 'その他', tags: [], base: '', variations: [], notes: '', negativeExtra: '', defaultOutfit: 'normal', defaultFace: 'none', defaultSize: 'portrait_v' }),
+  makeNew: () => ({ id: 'new_' + Date.now() % 100000, name: '新規シチュエーション', category: defaultCategory(), tags: [], base: '', variations: [], notes: '', negativeExtra: '', defaultOutfit: 'normal', defaultFace: 'none', defaultSize: 'portrait_v' }),
   dupTransform: obj => { obj.id += '_copy'; obj.name += ' (複製)'; },
   delMsg: item => `「${item.name}」を削除しますか？`,
 });
@@ -788,6 +843,7 @@ function renderCharDetail() {
   const c = curChar; if (!c) return;
   $('cId').value = c.id; $('cName').value = c.name || ''; $('cSeries').value = c.series || '';
   $('cBase').value = c.base || '';
+  $('cDesc').value = c.description || '';
   const box = $('cOutfits'); box.innerHTML = '';
   Object.entries(c.outfits || {}).forEach(([k, v]) => {
     const row = document.createElement('div'); row.className = 'row'; row.style.marginBottom = '6px';
@@ -834,14 +890,19 @@ function saveCharForm() {
   if (id && slugOk(id)) c.id = id;
   c.name = $('cName').value.trim(); c.series = $('cSeries').value.trim();
   c.base = $('cBase').value.trim();
+  c.description = $('cDesc').value.trim();
   const outfits = {};
   $('cOutfits').querySelectorAll('.row').forEach(row => {
     const k = row.querySelector('[data-okey]').value.trim();
     if (k) outfits[k] = row.querySelector('[data-oval]').value.trim();
   });
   c.outfits = outfits;
+  // 服装の自然文メモ (LLM作成時に付く) は、残っている服装キーの分だけ保持する
+  if (c.outfitNotes) {
+    c.outfitNotes = Object.fromEntries(Object.entries(c.outfitNotes).filter(([k]) => k in outfits));
+  }
 }
-['cId','cName','cSeries','cBase'].forEach(id => $(id).addEventListener('change', () => { saveCharForm(); renderCharList(); }));
+['cId','cName','cSeries','cBase','cDesc'].forEach(id => $(id).addEventListener('change', () => { saveCharForm(); renderCharList(); }));
 $('cOutfits').addEventListener('change', saveCharForm);
 
 wireCrud({
@@ -898,7 +959,7 @@ function refreshRecipeTab() {
   refreshStepTagFilter();
   renderSteps();
 }
-// タグから一括生成: 選択タグを持つシチュエーションをフェーズ順（PHASES順）で並べ、
+// タグから一括生成: 選択タグを持つシチュエーションをカテゴリ順 (settings.situationCategories 順) で並べ、
 // 既存の step を全て置き換える。シチュエーションタブの sTagFilter と同じタグ集合を使う。
 function refreshStepTagFilter() {
   const sel = $('stepTagFilter');
@@ -912,7 +973,7 @@ function updateStepTagHint() {
   const tag = $('stepTagFilter').value;
   if (!tag) { $('stepTagHint').textContent = ''; return; }
   const n = situations.filter(s => (s.tags || []).includes(tag)).length;
-  $('stepTagHint').textContent = n ? `${n}件ヒット（フェーズ順で反映）` : '該当するシチュエーションがありません';
+  $('stepTagHint').textContent = n ? `${n}件ヒット（カテゴリ順で反映）` : '該当するシチュエーションがありません';
 }
 $('stepTagFilter').onchange = updateStepTagHint;
 $('stepTagApply').onclick = () => {
@@ -921,10 +982,10 @@ $('stepTagApply').onclick = () => {
   if (!tag) { alert('タグを選択してください'); return; }
   const matched = situations
     .filter(s => (s.tags || []).includes(tag))
-    .sort((a, b) => PHASES.indexOf(phaseOf(a)) - PHASES.indexOf(phaseOf(b)));
+    .sort((a, b) => categories().indexOf(categoryOf(a)) - categories().indexOf(categoryOf(b)));
   if (!matched.length) { alert(`タグ「${tag}」を持つシチュエーションが見つかりません`); return; }
-  const phaseSummary = [...new Set(matched.map(phaseOf))].join('→');
-  const msg = `既存の step（${r.steps.length}件）を削除し、タグ「${tag}」のシチュエーション ${matched.length}件（${phaseSummary}）で置き換えます。よろしいですか？`;
+  const catSummary = [...new Set(matched.map(categoryOf))].join('→');
+  const msg = `既存の step（${r.steps.length}件）を削除し、タグ「${tag}」のシチュエーション ${matched.length}件（${catSummary}）で置き換えます。よろしいですか？`;
   if (!confirm(msg)) return;
   r.steps = matched.map(s => ({
     situation: s.id,
@@ -1071,8 +1132,8 @@ function renderSteps() {
     const situ = situations.find(s => s.id === st.situation);
     const tr = document.createElement('tr');
     tr.className = 'step-row'; tr.draggable = false; tr.dataset.idx = i;
-    const situOpts = PHASES.map(ph => {
-      const items = situations.filter(s => phaseOf(s) === ph);
+    const situOpts = categories().map(ph => {
+      const items = situations.filter(s => categoryOf(s) === ph);
       if (!items.length) return '';
       return `<optgroup label="${ph}">` + items.map(s => `<option value="${s.id}" ${s.id === st.situation ? 'selected' : ''}>${s.name}（${s.variations.length}）</option>`).join('') + '</optgroup>';
     }).join('');
@@ -1081,10 +1142,10 @@ function renderSteps() {
       <td>${String(i + 1).padStart(2, '0')}</td>
       <td><select data-f="situation" style="max-width:320px">${situ ? '' : `<option value="${st.situation}" selected>⚠ ${st.situation}</option>`}${situOpts}</select></td>
       <td><select data-f="outfit">${outfitKeys.map(k => `<option ${k === st.outfit ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
-      <td><select data-f="clothesState" title="服装の破れ/はだけ状態（この step 全体の既定値。服装ブロックの直後にタグを追加。選択肢の中身は設定タブの clothesStateTags で追加・編集できる。🔬で行ごとに個別上書きも可能）">
+      <td><select data-f="clothesState" title="服装の服装状態状態（この step 全体の既定値。服装ブロックの直後にタグを追加。選択肢の中身は設定タブの clothesStateTags で追加・編集できる。🔬で行ごとに個別上書きも可能）">
           <option value="" ${!st.clothesState ? 'selected' : ''}>⬜ 通常</option>
           ${clothesStateOptionsHtml(st.clothesState)}
-        </select>${st.variationClothes && Object.keys(st.variationClothes).length ? `<span class="badge" title="🔬で行ごとの破れ/はだけ上書きが${Object.keys(st.variationClothes).length}件設定されています">✂×${Object.keys(st.variationClothes).length}</span>` : ''}</td>
+        </select>${st.variationClothes && Object.keys(st.variationClothes).length ? `<span class="badge" title="🔬で行ごとの服装状態上書きが${Object.keys(st.variationClothes).length}件設定されています">✂×${Object.keys(st.variationClothes).length}</span>` : ''}</td>
       <td><select data-f="face" title="既定 = シチュエーションの既定の表情">${faceOptions(st.face, true)}</select>${st.variationFaces && Object.keys(st.variationFaces).length ? `<span class="badge" title="🔬で行ごとの表情上書きが${Object.keys(st.variationFaces).length}件設定されています">🎭×${Object.keys(st.variationFaces).length}</span>` : ''}</td>
       <td><input type="number" data-f="count" value="${st.count}" min="1" style="width:64px"></td>
       <td><select data-f="size">${sizeKeys.map(k => `<option ${k === st.size ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
@@ -1143,7 +1204,7 @@ function renderSteps() {
       const td = document.createElement('td');
       td.colSpan = 12;
       td.style.cssText = 'background:var(--bg);padding:8px 12px';
-      let html = `<div class="hint" style="margin-bottom:6px">「${situ.name}」の variation を1行ずつ生成／その場で編集（🧪=_test に確認用／▶=本番フォルダに反映。生成前に situations.json へ自動保存されます）。シードは step のシード設定が使われます。表情・破れ/はだけの上書きはこのレシピの行だけに適用されます（situations.json は変更されません）。</div>`;
+      let html = `<div class="hint" style="margin-bottom:6px">「${situ.name}」の variation を1行ずつ生成／その場で編集（🧪=_test に確認用／▶=本番フォルダに反映。生成前に situations.json へ自動保存されます）。シードは step のシード設定が使われます。表情・服装状態の上書きはこのレシピの行だけに適用されます（situations.json は変更されません）。</div>`;
       html += ' 行左の⠿をドラッグすると並べ替え、➕で行の直前に空行を挿入できます。';
       html += '<table style="width:100%">';
       const fallbackFaceKey = resolveFaceKey(st, situ, -1); // -1: どのvariationFacesにも一致しない → step.face/situ.defaultFace までのフォールバックだけを見る
@@ -1164,7 +1225,7 @@ function renderSteps() {
             </select>
           </td>
           <td style="width:130px">
-            <select data-vclothes data-vi="${vi}" title="この行だけ破れ/はだけを上書き。「継承」を選ぶとこの行は上書きせず、左のstep側セレクトの設定（現在: ${fallbackClothesLabel}）がそのまま使われる。選択肢の中身は設定タブの clothesStateTags で追加・編集できる">
+            <select data-vclothes data-vi="${vi}" title="この行だけ服装状態を上書き。「継承」を選ぶとこの行は上書きせず、左のstep側セレクトの設定（現在: ${fallbackClothesLabel}）がそのまま使われる。選択肢の中身は設定タブの clothesStateTags で追加・編集できる">
               <option value="inherit" ${clothesSel === 'inherit' ? 'selected' : ''} title="この行は上書きしない。今のstep設定 = ${fallbackClothesLabel}">継承</option>
               <option value="none" ${clothesSel === 'none' ? 'selected' : ''} title="この行だけ強制的にタグ追加なしにする">⬜ 通常</option>
               ${clothesStateOptionsHtml(clothesSel === 'inherit' || clothesSel === 'none' ? null : clothesSel)}
@@ -1351,6 +1412,26 @@ function showLightbox(src, startIndex) {
 // ヘルプ（各画面の ❓ ボタン → モーダル）
 // ============================================================
 const HELP = {
+  llm: `<h2>🤖 LLM作成タブ</h2>
+    <p>自然文の依頼をローカルLLM（Strata など OpenAI 互換サーバー）に送り、決まった形式で返ってきた下書きを確認・修正してから登録します。</p>
+    <h3>流れ</h3>
+    <ul>
+      <li><b>＋ 追加</b>で依頼行を作り、入力して <b>🤖 送信</b>。1行ずつ送れます（他の行の結果を待たずに次を送っても可）</li>
+      <li>返ってきた結果はすべて手で編集できます。⛔ = 除外したタグ / ⚠ = タグ辞書に無いタグ / ℹ = 別名など</li>
+      <li><b>📝 登録</b>で characters.json / situations.json に追加。<b>🧪 フリーで試す</b>でフリータブに入れて試し生成</li>
+      <li>依頼行は <code>data/llm_requests.json</code> に自動保存され、再読込しても残ります</li>
+    </ul>
+    <h3>種類</h3>
+    <ul>
+      <li><b>キャラ</b>: 作品名 + キャラ名 → 外見タグ (base)・服装パターン・説明</li>
+      <li><b>服装</b>: 登録済みキャラ + 服装の説明 → 服装キーとタグ（キャラに追加）</li>
+      <li><b>シチュエーション</b>: キャラ・服装・カテゴリ・状況の自然文 → base / variations / 既定の表情・サイズなど。キャラの「説明」も LLM に渡されます</li>
+    </ul>
+    <h3>設定</h3>
+    <ul>
+      <li>設定タブの <code>llm</code>: <code>baseUrl</code>（既定 <code>http://127.0.0.1:8080/v1</code>）/ <code>model</code> / <code>temperature</code> / <code>maxTokens</code> / <code>timeoutSec</code> / <code>variationCount</code></li>
+      <li>LLM への指示文は <code>data/llm/character.md</code> / <code>outfit.md</code> / <code>situation.md</code>。<code>## system</code> / <code>## create</code> / <code>## refine</code> の節に分かれ、<code>{{変数}}</code> が置換されます</li>
+    </ul>`,
   variations: `<h2>variations の使われ方</h2>
     <p><b>1行 = 1パターンのポーズ／差分</b>のリストです。シチュエーションの中で「変化する部分」を行ごとに列挙します。</p>
     <h3>生成時の合成</h3>
@@ -1376,9 +1457,9 @@ const HELP = {
     <ul>
       <li><b>base</b>: そのシチュ共通のタグ</li>
       <li><b>variations</b>: パターン別のポーズ集（詳細は variations の ❓ 参照）</li>
-      <li><b>フェーズ</b>: ストーリー進行での分類（導入→…→演出）。一覧の並びにも使われる</li>
+      <li><b>カテゴリ</b>: 分類（候補は設定タブの <code>situationCategories</code> で編集）。一覧の並びにも使われる</li>
       <li><b>既定の服装/表情/サイズ</b>: レシピ側で未指定のときに使われる初期値</li>
-      <li><b>追加ネガティブ</b>: このシチュだけに足すネガティブ（例: 騎乗位の <code>1boy, penis</code>）</li>
+      <li><b>追加ネガティブ</b>: このシチュだけに足すネガティブ（例: <code>text, watermark</code>）</li>
       <li><b>メモ</b>: 運用ノート。生成には使われない</li>
     </ul>
     <p>保存で <code>data/situations.json</code> に書き込まれます。</p>`,
@@ -1388,11 +1469,10 @@ const HELP = {
     <h3>step 行</h3>
     <ul>
       <li><b>枚数</b>: その step で生成する枚数。variations から cycle/random で選ばれる</li>
-      <li><b>破れ/はだけ</b>: 選択した状態のタグを服装ブロック（キャラbase+服装の直後）に追加するセレクト。ここでの選択は step 全体の既定値で、「途中の行から破れる」ようにしたい場合は 🔬 で行ごとに上書きする。選択肢そのもの（キー・表示名・追加されるタグ）は<b>設定タブ</b>の JSON にある <code>clothesStateTags</code> で自由に追加・編集できる。例:
+      <li><b>服装状態</b>: 選択した状態のタグを服装ブロック（キャラbase+服装の直後）に追加するセレクト。ここでの選択は step 全体の既定値で、「途中の行から状態を変える」ようにしたい場合は 🔬 で行ごとに上書きする。選択肢そのもの（キー・表示名・追加されるタグ）は<b>設定タブ</b>の JSON にある <code>clothesStateTags</code> で自由に追加・編集できる。例:
         <pre style="margin:4px 0">"clothesStateTags": {
-  "torn":     { "label": "💥 破れ服",         "tag": "torn clothes, nipples" },
-  "torn_bra": { "label": "💥 破れ服(下着あり)", "tag": "torn clothes, nipples, white bra" },
-  "open":     { "label": "👐 はだけ",          "tag": "open clothes, nipples" }
+  "wet":   { "label": "💧 濡れ",   "tag": "wet clothes" },
+  "dirty": { "label": "🟤 汚れ",   "tag": "dirty clothes" }
 }</pre>
         <code>label</code> がレシピ画面のセレクトに表示される名前、<code>tag</code> が選んだ時に実際にプロンプトへ追加される内容。キーを増やせばセレクトの選択肢も自動的に増える（コード側の変更は不要）</li>
       <li><b>variation</b>: cycle（順番）/ random（毎回ランダム）</li>
@@ -1407,7 +1487,7 @@ const HELP = {
     <h3>ボタン</h3>
     <ul>
       <li><b>🧪</b>(行): その行だけ枚数ぶんテスト生成 → <code>output/作品名/_test/</code></li>
-      <li><b>🔬</b>(行): variation を1行ずつ展開。その場でテキスト編集・追加・削除ができ、🧪/▶ を押すと自動で situations.json に保存してから生成（シチュエーションタブに移動しなくてよい）。各行に表情セレクト・破れ/はだけセレクトがあり、行ごとに上書きできる（例: 表情は前半は悔しがり、後半はメス堕ち／破れ/はだけは前半は通常のまま、4行目以降だけ破れ服にする、など）。破れ/はだけセレクトの「継承」は「この行では上書きしない＝左のstep側セレクトの設定をそのまま使う」という意味。優先順位は <b>行の上書き &gt; step の設定 &gt; なし</b>。行の上書きはこのレシピだけに保存され、situations.json 側は変わらない</li>
+      <li><b>🔬</b>(行): variation を1行ずつ展開。その場でテキスト編集・追加・削除ができ、🧪/▶ を押すと自動で situations.json に保存してから生成（シチュエーションタブに移動しなくてよい）。各行に表情セレクト・服装状態セレクトがあり、行ごとに上書きできる（例: 表情は前半は微笑み、後半は驚き／服装状態は前半は通常のまま、4行目以降だけ濡れにする、など）。服装状態セレクトの「継承」は「この行では上書きしない＝左のstep側セレクトの設定をそのまま使う」という意味。優先順位は <b>行の上書き &gt; step の設定 &gt; なし</b>。行の上書きはこのレシピだけに保存され、situations.json 側は変わらない</li>
       <li><b>📄 DryRun</b>: 全プロンプト＋シードをプレビュー表示（生成しない）</li>
       <li><b>🔍 API生データ</b>: 直近にWebUIへ送った生リクエストJSON</li>
       <li><b>▶ 本生成</b>: 保存して全 step 生成</li>
@@ -1874,11 +1954,493 @@ function tcHide() { if (TC.box) TC.box.style.display = 'none'; TC.target = null;
 })();
 
 // ============================================================
+// LLM作成タブ
+// 自然文の依頼 → /api/llm/generate → 下書き (編集可) → 登録 で data/*.json に追加する。
+// 1行 = 1依頼 (kind: character / outfit / situation)。行は llm_requests.json に保存され、再読込しても残る。
+// ============================================================
+const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const LLM_KIND_LABEL = { character: 'キャラ', outfit: '服装', situation: 'シチュエーション' };
+let llmChecked = false;
+let llmSaveTimer = null;
+
+// api.* が投げる Error のメッセージから FastAPI の detail を取り出す
+function errText(e) {
+  try { const j = JSON.parse(e.message); if (j && j.detail) return typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { }
+  return e.message;
+}
+function persistLlmRequests() {
+  clearTimeout(llmSaveTimer);
+  llmSaveTimer = setTimeout(() => {
+    api.put('/api/data/llm_requests', { requests: llmRequests }).catch(e => status('llm_requests.json 保存エラー: ' + e.message));
+  }, 400);
+}
+async function llmCheckConnection() {
+  llmChecked = true;
+  $('llmConn').textContent = '確認中…'; $('llmConn').className = 'hint';
+  try {
+    const res = await api.get('/api/llm/models');
+    const sel = $('llmModel'), prev = sel.value;
+    sel.innerHTML = `<option value="">（既定のモデル${res.model ? ': ' + escHtml(res.model) : ''}）</option>` +
+      res.models.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
+    if (res.models.includes(prev)) sel.value = prev;
+    $('llmConn').textContent = `接続OK（${res.baseUrl} / モデル ${res.models.length} 件）`;
+    $('llmConn').style.color = 'var(--ok)';
+  } catch (e) {
+    $('llmConn').textContent = '接続できません: ' + errText(e);
+    $('llmConn').style.color = 'var(--danger)';
+  }
+}
+$('llmCheck').onclick = llmCheckConnection;
+
+function newLlmRequest(kind) {
+  const charId = curChar?.id || characters[0]?.id || '';
+  return {
+    id: 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind, mode: 'create',
+    input: { text: '', series: '', name: '', characterId: kind === 'character' ? '' : charId, outfit: 'normal', category: '' },
+    status: 'idle', result: null, warnings: [], raw: '', model: '', error: '', registeredId: '',
+  };
+}
+document.querySelectorAll('[data-llm-add]').forEach(b => b.onclick = () => {
+  const req = newLlmRequest(b.dataset.llmAdd);
+  llmRequests.push(req); persistLlmRequests();
+  const el = renderLlmRow(req);
+  $('llmRows-' + req.kind).appendChild(el);
+  el.querySelector('textarea, input')?.focus();
+});
+
+document.querySelectorAll('[data-llm-genall]').forEach(b => b.onclick = () => {
+  const reqs = llmRequests.filter(r => r.kind === b.dataset.llmGenall && r.status === 'done' && r.result);
+  if (!reqs.length) { alert('生成できる結果（受信済み・未登録）がありません'); return; }
+  const total = reqs.reduce((a, r) => a + clampInt(r.genCount, 50), 0);
+  if (!confirm(`${reqs.length} 件（計 ${total} 枚）をフリー生成キューに積みます。よろしいですか？`)) return;
+  llmQueueGen(reqs);
+});
+
+function renderLlmTab() {
+  ['character', 'outfit', 'situation'].forEach(kind => {
+    const box = $('llmRows-' + kind); box.innerHTML = '';
+    const rows = llmRequests.filter(r => r.kind === kind);
+    if (!rows.length) box.innerHTML = '<div class="hint">（「＋ 追加」で依頼行を作成）</div>';
+    rows.forEach(r => box.appendChild(renderLlmRow(r)));
+  });
+}
+function rerenderLlmRow(req) {
+  const old = document.querySelector(`.llm-row[data-req="${req.id}"]`);
+  if (old) old.replaceWith(renderLlmRow(req));
+}
+
+// ----- 選択肢
+function charOptionsHtml(selected, allowNone) {
+  return (allowNone ? `<option value="" ${!selected ? 'selected' : ''}>（指定なし）</option>` : '') +
+    characters.map(c => `<option value="${escHtml(c.id)}" ${c.id === selected ? 'selected' : ''}>${escHtml(c.name || c.id)}（${escHtml(c.series || '-')}）</option>`).join('');
+}
+function outfitKeysOf(charId) {
+  const c = characters.find(x => x.id === charId);
+  const keys = new Set(['normal', ...Object.keys(settings.outfitTemplates || {}), ...Object.keys(c?.outfits || {})]);
+  return [...keys];
+}
+const optionsHtml = (values, selected, labels) => values.map(v => `<option value="${escHtml(v)}" ${v === selected ? 'selected' : ''}>${escHtml(labels ? labels(v) : v)}</option>`).join('');
+
+// ----- 入力欄
+function llmInputHtml(req) {
+  const i = req.input;
+  if (req.kind === 'character') return `
+    <div class="row">
+      <div style="flex:0 0 220px"><label>作品名</label><input type="text" data-in="series" value="${escHtml(i.series)}"></div>
+      <div style="flex:0 0 220px"><label>キャラ名</label><input type="text" data-in="name" value="${escHtml(i.name)}"></div>
+      <div><label>補足（任意: 外見の注意点・欲しい服装など）</label><input type="text" data-in="text" value="${escHtml(i.text)}"></div>
+    </div>`;
+  if (req.kind === 'outfit') return `
+    <div class="row">
+      <div style="flex:0 0 240px"><label>対象キャラ</label><select data-in="characterId">${charOptionsHtml(i.characterId, false)}</select></div>
+      <div><label>服装の説明</label><input type="text" data-in="text" value="${escHtml(i.text)}" placeholder="例: 夏祭りの浴衣。紺地に朝顔柄、うちわを持つ"></div>
+    </div>`;
+  return `
+    <div class="row">
+      <div style="flex:0 0 220px"><label>キャラ</label><select data-in="characterId">${charOptionsHtml(i.characterId, true)}</select></div>
+      <div style="flex:0 0 160px"><label>服装</label><select data-in="outfit">${optionsHtml(outfitKeysOf(i.characterId), i.outfit)}</select></div>
+      <div style="flex:0 0 160px"><label>カテゴリ</label><select data-in="category"><option value="">LLMに任せる</option>${optionsHtml(categories(), i.category)}</select></div>
+    </div>
+    <label>状況（自然文）</label>
+    <textarea data-in="text" rows="2" placeholder="例: 放課後の教室で窓際に座り、夕日を眺めている">${escHtml(i.text)}</textarea>`;
+}
+
+// ----- 結果欄 (すべて手で編集可。data-r = result のフィールド名)
+function llmResultHtml(req) {
+  const r = req.result; if (!r) return '';
+  if (req.kind === 'character') return `
+    <div class="row">
+      <div style="flex:0 0 180px"><label>id</label><input type="text" data-r="id" value="${escHtml(r.id)}"></div>
+      <div style="flex:0 0 200px"><label>表示名</label><input type="text" data-r="name" value="${escHtml(r.name)}"></div>
+      <div style="flex:0 0 200px"><label>作品</label><input type="text" data-r="series" value="${escHtml(r.series)}"></div>
+    </div>
+    <label>base（外見タグ）</label><textarea data-r="base" rows="2" class="tagcomp">${escHtml(r.base)}</textarea>
+    <label>説明</label><textarea data-r="description" rows="2">${escHtml(r.description)}</textarea>
+    <label>服装パターン（key / タグ / メモ）</label>
+    <div data-outfits>${Object.entries(r.outfits || {}).map(([k, v]) => `
+      <div class="llm-outfit-row">
+        <input type="text" data-okey value="${escHtml(k)}" style="flex:0 0 140px;width:140px">
+        <input type="text" data-oval value="${escHtml(v)}" class="tagcomp" style="flex:1">
+        <input type="text" data-onote value="${escHtml((r.outfitNotes || {})[k] || '')}" style="flex:0 0 220px;width:220px">
+        <button class="danger" data-odel>×</button>
+      </div>`).join('')}</div>`;
+  if (req.kind === 'outfit') return `
+    <div class="row">
+      <div style="flex:0 0 180px"><label>key</label><input type="text" data-r="key" value="${escHtml(r.key)}"></div>
+      <div><label>メモ</label><input type="text" data-r="note" value="${escHtml(r.note)}"></div>
+    </div>
+    <label>タグ</label><textarea data-r="tags" rows="2" class="tagcomp">${escHtml(r.tags)}</textarea>`;
+  return `
+    <div class="row">
+      <div style="flex:0 0 180px"><label>id</label><input type="text" data-r="id" value="${escHtml(r.id)}"></div>
+      <div style="flex:0 0 220px"><label>表示名</label><input type="text" data-r="name" value="${escHtml(r.name)}"></div>
+      <div style="flex:0 0 140px"><label>カテゴリ</label><select data-r="category">${optionsHtml(categories(), r.category)}</select></div>
+      <div><label>メモ</label><input type="text" data-r="notes" value="${escHtml(r.notes)}"></div>
+    </div>
+    <label>base</label><textarea data-r="base" rows="2" class="tagcomp">${escHtml(r.base)}</textarea>
+    <label>variations（1行 = 1バリエーション）</label><textarea data-r="variations" rows="${Math.max(3, (r.variations || []).length)}" class="tagcomp">${escHtml((r.variations || []).join('\n'))}</textarea>
+    <div class="row">
+      <div><label>追加ネガティブ</label><input type="text" data-r="negativeExtra" value="${escHtml(r.negativeExtra)}" class="tagcomp"></div>
+      <div style="flex:0 0 150px"><label>既定の服装</label><select data-r="defaultOutfit">${optionsHtml(outfitKeysOf(req.input.characterId), r.defaultOutfit)}</select></div>
+      <div style="flex:0 0 150px"><label>既定の表情</label><select data-r="defaultFace">${faceOptions(r.defaultFace, false)}</select></div>
+      <div style="flex:0 0 150px"><label>既定サイズ</label><select data-r="defaultSize">${optionsHtml(Object.keys(settings.sizes), r.defaultSize)}</select></div>
+    </div>
+    <label>プロンプトプレビュー（先頭の variation で合成）</label>
+    <pre class="preview" data-preview style="max-height:none;overflow:visible"></pre>`;
+}
+// 結果欄のフォーム → req.result
+function collectLlmResult(el, req) {
+  const r = req.result; if (!r) return;
+  el.querySelectorAll('[data-r]').forEach(f => {
+    const k = f.dataset.r;
+    r[k] = k === 'variations' ? f.value.split('\n').map(v => v.trim()).filter(Boolean) : f.value.trim();
+  });
+  if (req.kind === 'character') {
+    const outfits = {}, notes = {};
+    el.querySelectorAll('.llm-outfit-row').forEach(row => {
+      const k = row.querySelector('[data-okey]').value.trim();
+      if (!k) return;
+      outfits[k] = row.querySelector('[data-oval]').value.trim();
+      const n = row.querySelector('[data-onote]').value.trim();
+      if (n) notes[k] = n;
+    });
+    r.outfits = outfits; r.outfitNotes = notes;
+  }
+}
+function situFromLlm(req) {
+  const r = req.result;
+  return { id: r.id, name: r.name, category: r.category, tags: r.tags || [], base: r.base, variations: r.variations || [],
+    notes: r.notes || '', negativeExtra: r.negativeExtra || '', defaultOutfit: r.defaultOutfit || 'normal',
+    defaultFace: r.defaultFace || 'none', defaultSize: r.defaultSize || 'portrait_v' };
+}
+function llmSituPrompt(req) {
+  const situ = situFromLlm(req);
+  const char = characters.find(c => c.id === req.input.characterId) || null;
+  const faceTags = situ.defaultFace === 'none' ? '' : (faces.find(f => f.id === situ.defaultFace)?.tags || '');
+  return composePrompt(char, situ.defaultOutfit, situ, situ.variations[0] || '', faceTags, '');
+}
+function updateLlmPreview(el, req) {
+  const pre = el.querySelector('[data-preview]');
+  if (pre && req.result) pre.textContent = llmSituPrompt(req);
+}
+const llmSource = req => ({ type: 'llm', requestId: req.id, request: req.kind === 'character'
+  ? [req.input.series, req.input.name, req.input.text].filter(Boolean).join(' / ') : req.input.text,
+  model: req.model || '', createdAt: new Date().toISOString() });
+
+function renderLlmRow(req) {
+  const el = document.createElement('div');
+  el.className = 'llm-row' + (req.status === 'registered' ? ' registered' : '');
+  el.dataset.req = req.id;
+  const stateLabel = { idle: '未送信', queued: 'LLM待ち', sending: '送信中…', done: '受信済み', error: 'エラー', registered: '登録済み' }[req.status] || req.status;
+  const busy = req.status === 'sending' || req.status === 'queued';
+  const warns = (req.warnings || []).map(w => `<div class="llm-warn ${escHtml(w.level)}">${w.level === 'blocked' ? '⛔' : w.level === 'unknown' ? '⚠' : 'ℹ'} ${escHtml(w.text)}</div>`).join('');
+  el.innerHTML = `
+    ${llmInputHtml(req)}
+    <div class="toolbar" style="margin:8px 0 0">
+      <button class="primary" data-act="send" ${busy ? 'disabled' : ''}>${req.result ? '🔁 再送信' : '🤖 送信'}</button>
+      ${req.kind === 'situation' ? `<label class="llm-inline" title="同じ依頼を N 回 LLM に送り、結果を N 行に並べる（2件目以降はこの下に新しい行を追加）">件数<input type="number" data-batch-n value="${req.batchN || 1}" min="1" max="20" style="width:56px"></label>
+      <label class="llm-inline" title="LLM で全件作り終えてから、まとめてフリー生成キューに積む（LLM と画像生成のモデル入れ替えが1回で済む）"><input type="checkbox" data-auto-gen ${req.autoGen ? 'checked' : ''} style="width:16px;height:16px">作成後に生成</label>` : ''}
+      ${req.kind !== 'outfit' ? `${req.result ? '<button class="ghost" data-act="gen" title="この結果のプロンプトでフリー生成キューに積む（サイズは結果の既定、steps/同時生成/Hires/Spectrum はフリータブの値、seed はランダム）">🎨 画像生成</button>' : ''}
+      <label class="llm-inline" title="1結果あたりの生成枚数（seed ランダム）">×<input type="number" data-gen-count value="${req.genCount || 1}" min="1" max="50" style="width:56px">枚</label>` : ''}
+      <span class="llm-state ${escHtml(req.status)}">${stateLabel}</span>
+      ${req.model ? `<span class="hint">${escHtml(req.model)}</span>` : ''}
+      ${req.status === 'registered' ? `<span class="hint">→ ${escHtml(LLM_KIND_LABEL[req.kind])}「${escHtml(req.registeredId)}」</span><button class="ghost" data-act="open">開く</button>` : ''}
+      <span style="margin-left:auto"></span>
+      <button class="danger" data-act="del" title="この依頼行を削除（登録済みのデータは消えません）">✕</button>
+    </div>
+    ${req.error ? `<div class="hint error" style="margin-top:4px">${escHtml(req.error)}</div>` : ''}
+    ${req.result ? `<div class="llm-result">
+      ${llmResultHtml(req)}
+      ${warns ? `<div style="margin-top:6px">${warns}</div>` : ''}
+      <div class="toolbar" style="margin:8px 0 0">
+        <button class="primary" data-act="register">📝 ${escHtml(LLM_KIND_LABEL[req.kind])}として登録</button>
+        ${req.kind !== 'outfit' ? '<button class="ghost" data-act="free" title="このプロンプトをフリータブに入れて切り替える">🧪 フリーで試す</button>' : ''}
+        <button class="ghost" data-act="raw">📋 生の返答</button>
+      </div>
+      <pre class="preview" data-raw style="display:none">${escHtml(req.raw)}</pre>
+    </div>` : ''}`;
+
+  // 入力欄
+  el.querySelectorAll('[data-in]').forEach(f => f.addEventListener('change', () => {
+    req.input[f.dataset.in] = f.value;
+    persistLlmRequests();
+    if (f.dataset.in === 'characterId' && req.kind === 'situation') {
+      if (!outfitKeysOf(req.input.characterId).includes(req.input.outfit)) req.input.outfit = 'normal';
+      rerenderLlmRow(req);
+    }
+  }));
+  // 結果欄
+  const resBox = el.querySelector('.llm-result');
+  if (resBox) {
+    const onEdit = () => { collectLlmResult(el, req); updateLlmPreview(el, req); persistLlmRequests(); };
+    resBox.addEventListener('change', onEdit);
+    resBox.addEventListener('input', () => { collectLlmResult(el, req); updateLlmPreview(el, req); });
+    resBox.querySelectorAll('[data-odel]').forEach(b => b.onclick = () => { b.closest('.llm-outfit-row').remove(); onEdit(); });
+    updateLlmPreview(el, req);
+  }
+  // 件数 / 作成後に生成 / 枚数
+  el.querySelector('[data-batch-n]')?.addEventListener('change', e => { req.batchN = clampInt(e.target.value, 20); e.target.value = req.batchN; persistLlmRequests(); });
+  el.querySelector('[data-auto-gen]')?.addEventListener('change', e => { req.autoGen = e.target.checked; persistLlmRequests(); });
+  el.querySelector('[data-gen-count]')?.addEventListener('change', e => { req.genCount = clampInt(e.target.value, 50); e.target.value = req.genCount; persistLlmRequests(); });
+  el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => llmAction(b.dataset.act, req, el));
+  return el;
+}
+function clampInt(v, max) { return Math.max(1, Math.min(max, parseInt(v, 10) || 1)); }
+
+// LLM の結果 → フリー生成のプロンプト / ネガティブ / サイズ (フリータブの入力欄は書き換えない)
+// キャラの結果はネガティブ・サイズを持たないのでフリータブの今の値を使う
+function llmFreePayload(req) {
+  const r = req.result;
+  if (req.kind === 'situation') {
+    const neg = settings.negativePresets[settings.defaultNegative] || '';
+    return { prompt: llmSituPrompt(req), negative: joinTags(neg, r.negativeExtra),
+      size: settings.sizes[r.defaultSize] ? r.defaultSize : $('frSize').value };
+  }
+  const sep = settings.useBreak ? '\nBREAK\n' : '\n';
+  return { prompt: [settings.qualityHeader, joinTags(r.base, (r.outfits || {}).normal || '')].filter(b => b && b.trim()).join(sep),
+    negative: $('frNeg').value.trim(), size: $('frSize').value };
+}
+function llmApplyToFree(req) {
+  const p = llmFreePayload(req);
+  $('frPrompt').value = p.prompt;
+  if (req.kind === 'situation') { $('frNeg').value = p.negative; $('frSize').value = p.size; }
+}
+// LLM の結果を各行の枚数 (genCount) ずつフリー生成キューへ積む。steps / 同時生成 / Hires / Spectrum はフリータブの値
+async function llmQueueGen(reqs) {
+  let queued = 0, images = 0, last = null, err = '';
+  for (const req of reqs) {
+    const p = llmFreePayload(req);
+    if (!p.prompt.trim()) continue;
+    const n = clampInt(req.genCount, 50);
+    try {
+      last = await api.post('/api/generate-free', {
+        ...p, prompt: p.prompt.trim(), count: n,
+        batchSize: parseInt($('frBatch').value, 10) || 1,
+        steps: parseInt($('frSteps').value, 10) || settings.generation.steps,
+        seed: -1, hiresFix: $('frHires').checked, spectrum: $('frSpectrum').checked,
+      });
+    } catch (e) { err = errText(e); break; }
+    queued++; images += n;
+  }
+  if (queued) {
+    $('frStatus').textContent = `キューに追加しました（待機 ${last.queued} 件 / 合計 ${last.total} 枚）`;
+    status(`LLM の結果 ${queued} 件（${images} 枚）をフリー生成キューに追加しました。結果はフリー / ギャラリーで確認`);
+    frPollProgress();
+  }
+  if (err) alert(`生成の投入に失敗しました（${queued}/${reqs.length} 件は投入済み）: ${err}`);
+  else if (!queued) alert('プロンプトが空です');
+}
+
+async function llmAction(act, req, el) {
+  if (act === 'send') return sendLlmRequest(req);
+  if (act === 'del') {
+    if (req.result && req.status !== 'registered' && !confirm('未登録の結果があります。この行を削除しますか？')) return;
+    llmRequests = llmRequests.filter(r => r !== req); persistLlmRequests(); renderLlmTab(); return;
+  }
+  if (act === 'raw') { const p = el.querySelector('[data-raw]'); p.style.display = p.style.display === 'none' ? '' : 'none'; return; }
+  if (act === 'open') return llmOpenRegistered(req);
+  if (act === 'gen') {
+    collectLlmResult(el, req);
+    req.genCount = clampInt(el.querySelector('[data-gen-count]').value, 50); persistLlmRequests();
+    return llmQueueGen([req]);
+  }
+  if (act === 'free') {
+    collectLlmResult(el, req);
+    llmApplyToFree(req);
+    document.querySelector('.tabs button[data-tab="free"]').click();
+    status('LLM の結果をフリータブに反映しました');
+    return;
+  }
+  if (act === 'register') { collectLlmResult(el, req); return registerLlmResult(req); }
+}
+
+// 送信。シチュは「件数」N 回分を順番に LLM へ送り (2件目以降は直下に新しい行を作る)、
+// 「作成後に生成」なら全件作り終えてからまとめて生成キューに積む。
+// LLM → 画像生成 → LLM … と交互にするとモデルの載せ替えが毎回起きるため、LLM をまとめて先に回す
+async function sendLlmRequest(req) {
+  if (req.status === 'sending' || req.status === 'queued') return;
+  const i = req.input;
+  if (req.kind === 'character' && !i.name.trim()) { alert('キャラ名を入力してください'); return; }
+  if (req.kind === 'outfit' && (!i.characterId || !i.text.trim())) { alert('対象キャラと服装の説明を入力してください'); return; }
+  if (req.kind === 'situation' && !i.text.trim()) { alert('状況を入力してください'); return; }
+  if (req.result && req.status !== 'registered' && !confirm('今の結果（編集した内容を含む）は上書きされます。再送信しますか？')) return;
+  const n = req.kind === 'situation' ? clampInt(req.batchN, 20) : 1;
+  const batch = [req];
+  let anchor = document.querySelector(`.llm-row[data-req="${req.id}"]`);
+  for (let k = 1; k < n; k++) {
+    const x = Object.assign(newLlmRequest(req.kind), {
+      input: { ...req.input }, genCount: req.genCount || 1, autoGen: !!req.autoGen, batchN: 1, status: 'queued' });
+    llmRequests.splice(llmRequests.indexOf(batch[batch.length - 1]) + 1, 0, x);
+    batch.push(x);
+    if (anchor) { const xel = renderLlmRow(x); anchor.after(xel); anchor = xel; }
+  }
+  if (n > 1) { req.status = 'queued'; rerenderLlmRow(req); persistLlmRequests(); }
+  for (const x of batch) {
+    if (!llmRequests.includes(x)) continue;   // 待機中に行を消された
+    await llmFetchInto(x);
+  }
+  if (req.kind === 'situation' && req.autoGen) {
+    const ok = batch.filter(x => llmRequests.includes(x) && x.status === 'done' && x.result && !x.error);
+    if (ok.length) await llmQueueGen(ok);
+  }
+}
+async function llmFetchInto(req) {
+  req.status = 'sending'; req.error = '';
+  rerenderLlmRow(req);
+  try {
+    const res = await api.post('/api/llm/generate', { kind: req.kind, mode: req.mode || 'create', input: req.input, model: $('llmModel').value || undefined });
+    Object.assign(req, { result: res.draft, warnings: res.warnings || [], raw: res.raw || '', model: res.model || '', status: 'done', registeredId: '' });
+    if (req.kind === 'situation') uniqLlmSituId(req);
+  } catch (e) {
+    req.status = req.result ? 'done' : 'error';
+    req.error = errText(e);
+  }
+  persistLlmRequests();
+  rerenderLlmRow(req);
+}
+// サーバーは登録済みシチュとしか id の重複を見ないので、未登録の下書き同士の重複をここで避ける
+function uniqLlmSituId(req) {
+  const r = req.result; if (!r || !r.id) return;
+  const taken = new Set([...situations.map(s => s.id),
+    ...llmRequests.filter(x => x !== req && x.kind === 'situation' && x.result && x.status !== 'registered').map(x => x.result.id)]);
+  if (!taken.has(r.id)) return;
+  let k = 2;
+  while (taken.has(`${r.id}_${k}`)) k++;
+  r.id = `${r.id}_${k}`;
+}
+
+async function registerLlmResult(req) {
+  const r = req.result;
+  try {
+    if (req.kind === 'character') {
+      if (!slugOk(r.id)) { alert('id は半角英小文字・数字・_ で入力してください'); return; }
+      if (characters.some(c => c.id === r.id)) { alert(`キャラ id「${r.id}」は既にあります。id を変えてください`); return; }
+      const c = { id: r.id, name: r.name, series: r.series, base: r.base, description: r.description,
+        outfits: { ...r.outfits }, outfitNotes: { ...(r.outfitNotes || {}) }, notes: '', source: llmSource(req) };
+      characters.push(c);
+      await api.put('/api/data/characters', { characters });
+      renderCharList();
+    } else if (req.kind === 'outfit') {
+      const c = characters.find(x => x.id === req.input.characterId);
+      if (!c) { alert('対象キャラが見つかりません'); return; }
+      if (!slugOk(r.key)) { alert('key は半角英小文字・数字・_ で入力してください'); return; }
+      if (r.key in (c.outfits || {}) && !confirm(`「${c.name || c.id}」の服装「${r.key}」を上書きしますか？`)) return;
+      c.outfits = { ...(c.outfits || {}), [r.key]: r.tags };
+      c.outfitNotes = { ...(c.outfitNotes || {}), [r.key]: r.note || '' };
+      await api.put('/api/data/characters', { characters });
+      if (curChar === c) renderCharDetail();
+      renderCharList();
+    } else {
+      if (!slugOk(r.id)) { alert('id は半角英小文字・数字・_ で入力してください'); return; }
+      if (situations.some(s => s.id === r.id)) { alert(`シチュエーション id「${r.id}」は既にあります。id を変えてください`); return; }
+      situations.push({ ...situFromLlm(req), source: llmSource(req) });
+      if (!(await persistSituations())) { situations.pop(); return; }
+      renderSituList(); refreshStepTagFilter();
+    }
+  } catch (e) { alert('登録に失敗しました: ' + errText(e)); return; }
+  req.status = 'registered';
+  req.registeredId = req.kind === 'outfit' ? `${req.input.characterId}.${r.key}` : r.id;
+  persistLlmRequests(); rerenderLlmRow(req);
+  status(`${LLM_KIND_LABEL[req.kind]}「${req.registeredId}」を登録しました`);
+}
+
+function llmOpenRegistered(req) {
+  if (req.kind === 'situation') {
+    const s = situations.find(x => x.id === req.registeredId);
+    if (!s) { alert('登録先が見つかりません（削除・改名された可能性があります）'); return; }
+    curSitu = s; document.querySelector('.tabs button[data-tab="situations"]').click();
+  } else {
+    const id = req.kind === 'outfit' ? req.input.characterId : req.registeredId;
+    const c = characters.find(x => x.id === id);
+    if (!c) { alert('登録先が見つかりません（削除・改名された可能性があります）'); return; }
+    curChar = c; document.querySelector('.tabs button[data-tab="characters"]').click();
+  }
+}
+
+// ============================================================
 // フリータブ
 // ============================================================
-function initFreeTab() {
+// ネガティブプリセットの選択肢 (フリータブ / レシピタブ) を settings から作り直す
+function refreshNegPresetSelects(selected) {
+  const keys = Object.keys(settings.negativePresets || {});
+  const sel = selected ?? $('frNegPreset').value;
   $('frNegPreset').innerHTML = '<option value="">(直接入力)</option>' +
-    Object.keys(settings.negativePresets).map(k => `<option ${k === settings.defaultNegative ? 'selected' : ''}>${k}</option>`).join('');
+    keys.map(k => `<option value="${escHtml(k)}">${escHtml(k)}${k === settings.defaultNegative ? ' ★' : ''}</option>`).join('');
+  $('frNegPreset').value = keys.includes(sel) ? sel : '';
+  const rSel = $('rNeg').value;
+  $('rNeg').innerHTML = keys.map(k => `<option value="${escHtml(k)}">${escHtml(k)}</option>`).join('');
+  if (keys.includes(rSel)) $('rNeg').value = rSel;
+}
+// settings.json をディスクから読み直して mutate を適用し保存する (設定タブ・外部エディタでの変更を潰さないため)
+async function updateSettingsOnDisk(mutate) {
+  const latest = await api.get('/api/data/settings');
+  mutate(latest);
+  await api.put('/api/data/settings', latest);
+  settings = latest;
+  $('setJson').value = JSON.stringify(settings, null, 2);
+}
+async function negPresetOp(fn, msg) {
+  try { await fn(); $('frNegHint').textContent = msg; $('frNegHint').className = 'hint'; }
+  catch (e) { $('frNegHint').textContent = 'エラー: ' + errText(e); $('frNegHint').className = 'hint error'; }
+}
+$('frNegSave').onclick = () => {
+  const key = $('frNegPreset').value;
+  if (!key) { $('frNegSaveAs').click(); return; }
+  negPresetOp(async () => {
+    await updateSettingsOnDisk(s => { s.negativePresets = { ...(s.negativePresets || {}), [key]: $('frNeg').value.trim() }; });
+    refreshNegPresetSelects(key);
+  }, `「${key}」を上書き保存しました`);
+};
+$('frNegSaveAs').onclick = () => {
+  const key = (prompt('新しいネガティブプリセットの名前') || '').trim();
+  if (!key) return;
+  if (settings.negativePresets?.[key] !== undefined && !confirm(`「${key}」は既にあります。上書きしますか？`)) return;
+  negPresetOp(async () => {
+    await updateSettingsOnDisk(s => { s.negativePresets = { ...(s.negativePresets || {}), [key]: $('frNeg').value.trim() }; });
+    refreshNegPresetSelects(key);
+  }, `「${key}」を保存しました`);
+};
+$('frNegDefault').onclick = () => {
+  const key = $('frNegPreset').value;
+  if (!key) { alert('プリセットを選択してください'); return; }
+  negPresetOp(async () => {
+    await updateSettingsOnDisk(s => { s.defaultNegative = key; });
+    refreshNegPresetSelects(key);
+  }, `「${key}」を既定にしました`);
+};
+$('frNegDel').onclick = () => {
+  const key = $('frNegPreset').value;
+  if (!key) return;
+  if (key === settings.defaultNegative) { alert('既定のプリセットは削除できません。先に別のプリセットを既定にしてください'); return; }
+  if (!confirm(`ネガティブプリセット「${key}」を削除しますか？`)) return;
+  negPresetOp(async () => {
+    await updateSettingsOnDisk(s => { const p = { ...(s.negativePresets || {}) }; delete p[key]; s.negativePresets = p; });
+    refreshNegPresetSelects('');
+  }, `「${key}」を削除しました`);
+};
+
+function initFreeTab() {
+  refreshNegPresetSelects(settings.defaultNegative);
   $('frSize').innerHTML = Object.keys(settings.sizes).map(k => `<option>${k}</option>`).join('');
   // Step数の既定値 = settings.generation.steps
   $('frSteps').value = settings.generation.steps;
@@ -2133,12 +2695,12 @@ function savePrevTagSet(tags) {
 
 // シチュエーション化ウィザードのモーダルHTMLを組み立てる (状態を持たない純粋な描画部分)
 function wizardTemplateHtml(hasPrev, opts) {
-  const phaseOpts = sel => PHASES.map(p => `<option ${p === sel ? 'selected' : ''}>${p}</option>`).join('');
+  const categoryOpts = sel => categories().map(p => `<option ${p === sel ? 'selected' : ''}>${p}</option>`).join('');
   const sizeOpts = sel => Object.keys(settings.sizes).map(k => `<option ${k === sel ? 'selected' : ''}>${k}</option>`).join('');
   const outfitOpts = sel => allOutfitKeys().map(k => `<option ${k === sel ? 'selected' : ''}>${k}</option>`).join('');
-  // フェーズ別の既存シチュ optgroup
-  const situOpts = PHASES.map(ph => {
-    const items = situations.filter(s => phaseOf(s) === ph);
+  // カテゴリ別の既存シチュ optgroup
+  const situOpts = categories().map(ph => {
+    const items = situations.filter(s => categoryOf(s) === ph);
     if (!items.length) return '';
     return `<optgroup label="${ph}">` + items.map(s => `<option value="${s.id}">${s.name}（${s.variations.length}）</option>`).join('') + '</optgroup>';
   }).join('');
@@ -2184,7 +2746,7 @@ function wizardTemplateHtml(hasPrev, opts) {
       <div class="row">
         <div><label>表示名</label><input type="text" id="swName" placeholder="新規シチュエーション"></div>
         <div style="flex:0 0 200px"><label>id（半角英数）</label><input type="text" id="swId"></div>
-        <div style="flex:0 0 130px"><label>フェーズ</label><select id="swPhase">${phaseOpts('その他')}</select></div>
+        <div style="flex:0 0 130px"><label>カテゴリ</label><select id="swCategory">${categoryOpts(defaultCategory())}</select></div>
       </div>
       <div class="row">
         <div style="flex:0 0 150px"><label>既定の服装</label><select id="swOutfit">${outfitOpts('normal')}</select></div>
@@ -2239,7 +2801,7 @@ function wireWizardEvents(box, chips, isKeep, opts, ui) {
     renderPreview();
   };
   box.querySelector('#swId').oninput = e => { e.target.dataset.touched = '1'; renderPreview(); };
-  box.querySelector('#swPhase').onchange = renderPreview;
+  box.querySelector('#swCategory').onchange = renderPreview;
 
   box.querySelector('#swSave').onclick = async () => {
     const line = keepStr();
@@ -2263,7 +2825,7 @@ function wireWizardEvents(box, chips, isKeep, opts, ui) {
         if (!slugOk(id)) { box.querySelector('#swMsg').textContent = 'id は半角英数(_)で入力してください'; return; }
         if (situations.some(s => s.id === id)) { box.querySelector('#swMsg').textContent = `id「${id}」は既に存在します`; return; }
         const s = {
-          id, name, phase: box.querySelector('#swPhase').value, tags: [], base: '',
+          id, name, category: box.querySelector('#swCategory').value, tags: [], base: '',
           variations: [line], notes: '', negativeExtra: '',
           defaultOutfit: box.querySelector('#swOutfit').value,
           defaultSize: box.querySelector('#swSize').value,
@@ -2340,7 +2902,7 @@ function openSituWizard(promptStr, opts = {}) {
       const name = box.querySelector('#swName').value.trim() || '(名前未入力)';
       const id = box.querySelector('#swId').value.trim() || '(id未入力)';
       box.querySelector('#swPreview').textContent =
-        `新規シチュエーション:\nid: ${id}\nname: ${name}\nphase: ${box.querySelector('#swPhase').value}\nbase: (空)\nvariations:\n  - ${line}`;
+        `新規シチュエーション:\nid: ${id}\nname: ${name}\ncategory: ${box.querySelector('#swCategory').value}\nbase: (空)\nvariations:\n  - ${line}`;
     }
   }
 
@@ -2758,7 +3320,7 @@ $('setSave').onclick = async () => {
   $('setHint').textContent = '保存しました';
   $('setHint').className = 'hint';
   status('settings.json を保存しました');
-  renderSituList(); renderSteps();
+  renderSituList(); renderSteps(); refreshNegPresetSelects();
 };
 
 // 画面を閉じる前の確認 (settings.confirmBeforeClose が true の場合のみ)

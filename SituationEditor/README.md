@@ -20,12 +20,12 @@ SD WebUI (Forge Neo, :7860) を先に起動しておくこと。
 | `start_editor.bat` | サーバー起動ランチャー |
 | `editor.html` | GUI（サーバー経由で配信。フォルダ選択は不要になった） |
 | `data\settings.json` | API URL / 品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / editorPort |
-| `data\characters.json` | キャラ定義（base + 服装パターン normal/torn/underwear/nude/seifuku…） |
-| `data\situations.json` | シチュエーションライブラリ（フェーズ分類・整理済み） |
-| `data\faces.json` | 表情プリセット（泣き顔/アヘ顔/メス堕ち…＋`__face/*__`ラップのランダム系） |
-| `data\situations_raw_backup.json` | 整理前の自動取り込みデータ（バックアップ） |
+| `data\characters.json` | キャラ定義（base + 服装パターン + LLM に渡す説明 `description`）。無ければ空として起動 |
+| `data\situations.json` | シチュエーションライブラリ（`category` で分類）。無ければ空として起動 |
+| `data\faces.json` | 表情プリセット（微笑み/驚き/泣き顔…＋`__face/*__`ラップのランダム系） |
+| `data\llm_requests.json` | 🤖 LLM作成タブの依頼行（自動保存） |
+| `data\llm\*.md` | LLM への指示文テンプレート（character / outfit / situation） |
 | `recipes\*.json` | レシピ＝1作品の設計図（キャラ＋step列） |
-| `library\プロンプトライブラリ.md` | ライブラリの可読版（自動生成・直接編集しない） |
 | `scripts\Invoke-Generate.ps1` | CLI版の生成（server.py と同一ロジック・出力互換。普段はGUIで足りる） |
 | `scripts\Export-Library.ps1` | situations.json → library\*.md 再生成 |
 | `scripts\Import-Markdown.ps1` | Tentacle*.md 等 → situations.json 取り込み |
@@ -41,17 +41,22 @@ SD WebUI (Forge Neo, :7860) を先に起動しておくこと。
 - ↑↓で選択、Tab / Enter で確定、Esc で閉じる
 - 挿入時は WebUI 流に `_`→スペース、`(` `)` は `\(` `\)` に自動エスケープ（`^_^` 等の顔文字タグは除く）
 
-## シチュエーションライブラリ（2026-06 整理済み）
+## 🤖 LLM作成（ローカルLLM でキャラ・服装・シチュエーションを作る）
 
-Tentacle4/5/6.md・連続.md・ネタ帳.md（触手/パンチラ）・memo.md を統合し、
-ストーリー進行順の **フェーズ**（導入 → 序盤 → 中盤 → 終盤 → アフター → 演出）で30件に整理。
-タイプミス修正・重複統合・消失した `__tentacle/*__` wildcard のインライン置換済み。
+自然文の依頼をローカルLLM（Strata 等の OpenAI 互換サーバー、既定 `http://127.0.0.1:8080/v1`）に送り、
+決まった形式の JSON で返ってきた下書きを確認・修正してから登録する。
 
-- シチュエーションごとの追加項目: `phase`（フェーズ）/ `notes`（運用メモ）/ `negativeExtra`（そのシチュエーションだけに足すネガティブ。例: 騎乗位の `1boy, penis`）
-- 表情 wildcard はネタ帳の定義から復元済み:
-  `__face/emberassed__` `__face/mesu__` `__face/disgust__` `__face/fellatio_smile__` `__face/sex_smile__`
-  （場所: `C:\sd-webui-forge-neo\extensions\sd-dynamic-prompts\wildcards\face\`）
-- 元の md は変更していない。`old\` フォルダ（Tentacle3_xl・下着 等）はアーカイブ扱いで未移行
+1. Strata を起動しておく（接続先・モデルは `settings.json` の `llm`）
+2. 🤖 LLM作成タブで「＋ 追加」→ 入力 → **🤖 送信**（1行ずつ）
+   - **キャラ**: 作品名 + キャラ名 → 外見タグ・服装パターン・説明
+   - **服装**: 登録済みキャラ + 服装の説明 → 服装キーとタグ
+   - **シチュエーション**: キャラ・服装・カテゴリ・状況の自然文 → base / variations / 既定の表情・サイズ
+3. 結果を編集（⛔ 除外タグ / ⚠ 辞書に無いタグ が表示される）→ **📝 登録** / **🧪 フリーで試す**
+
+- 指示文は `data\llm\*.md` の `## system` / `## create` / `## refine` 節を編集して調整する（`{{変数}}` を置換）
+- 既存データの改良 (`refine`) は API とテンプレートの枠のみ用意済み（UI は未実装）
+- シチュエーションのカテゴリ候補は `settings.json` の `situationCategories`
+- ネガティブプリセットはフリータブの「💾 上書き保存 / ＋ 新規保存 / ★ 既定にする / 削除」で編集できる
 
 ## プロンプト合成順
 

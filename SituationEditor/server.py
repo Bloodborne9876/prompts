@@ -17,6 +17,7 @@ import re
 import threading
 import time
 import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 
 import requests
@@ -33,7 +34,15 @@ RECIPES_DIR = ROOT / "recipes"
 OUTPUT_DIR = ROOT / "output"
 TAGS_DIR = Path(r"C:\sd-webui-forge-neo\extensions\a1111-sd-webui-tagcomplete\tags")
 
-DATA_FILES = {"settings", "characters", "situations", "faces", "styles"}
+DATA_FILES = {"settings", "characters", "situations", "faces", "styles", "llm_requests"}
+# ファイルが無いときに返す空の骨組み (データを消した直後でも GUI が起動できるように)
+DATA_DEFAULTS = {
+    "characters": {"characters": []},
+    "situations": {"situations": [], "tagPrompts": {}, "tagNegatives": {}},
+    "faces": {"faces": []},
+    "styles": {"styles": []},
+    "llm_requests": {"requests": []},
+}
 BAD_NAME = re.compile(r'[\\/:*?"<>|]|^\.|^$')
 
 app = FastAPI(title="SituationEditor")
@@ -60,6 +69,14 @@ def write_json(path: Path, obj):
 
 def load_settings():
     return read_json(DATA_DIR / "settings.json")
+
+
+def read_data(name: str):
+    """data/{name}.json を読む。無ければ DATA_DEFAULTS の空の骨組みを返す"""
+    path = DATA_DIR / f"{name}.json"
+    if not path.exists() and name in DATA_DEFAULTS:
+        return json.loads(json.dumps(DATA_DEFAULTS[name]))
+    return read_json(path)
 
 
 def check_name(name: str) -> str:
@@ -148,7 +165,7 @@ def api_tags(q: str = "", limit: int = 10):
 def get_data(name: str):
     if name not in DATA_FILES:
         raise HTTPException(404)
-    return read_json(DATA_DIR / f"{name}.json")
+    return read_data(name)
 
 
 @app.put("/api/data/{name}")
@@ -173,6 +190,7 @@ def list_recipes():
 @app.put("/api/recipes/{name}")
 def put_recipe(name: str, body: dict = Body(...)):
     check_name(name)
+    RECIPES_DIR.mkdir(exist_ok=True)   # 最後のレシピを消すと git がフォルダごと消すため
     write_json(RECIPES_DIR / f"{name}.json", body)
     return {"ok": True}
 
@@ -200,6 +218,64 @@ JOB_LOCK = threading.Lock()
 # 各要素: {"id", "label", "recipe", "settings", "jobs", "mode", "resume", "to_test"}
 GEN_QUEUE = []
 GEN_SEQ = 0
+
+# LLM が終わってから画像生成を再開するまでの猶予 (秒)。シチュの「件数」N は1件ずつ続けて送られてくるので、
+# その合間に画像ジョブが割り込むと毎回 LLM と画像モデルの両方が載せ替えになる
+LLM_GRACE_SEC = 5.0
+
+
+class GpuGate:
+    """LLM (Strata) と画像生成 (ComfyUI / WebUI) が同じ GPU を同時に使わないようにする。
+    同時に走ると VRAM が溢れて共有メモリに逃げ、両方とも桁違いに遅くなる (LLM 90 tok/s → 10 tok/s 台、
+    画像もほぼ止まる)。画像生成は1ジョブ (1枚 / 1バッチ) 単位で区切り、LLM を優先する:
+    - LLM は実行中の画像ジョブが終わるのを待ってから問い合わせる
+    - 画像ジョブは LLM の実行中・開始待ちの間と、終了後 LLM_GRACE_SEC 秒は始めない"""
+
+    def __init__(self):
+        self._cv = threading.Condition()
+        self._image_busy = False
+        self._llm = 0            # 実行中 + 開始待ちの LLM 要求数
+        self._llm_until = 0.0    # この時刻までは画像ジョブを始めない
+
+    def _llm_holds(self) -> bool:
+        return self._llm > 0 or time.time() < self._llm_until
+
+    def llm_holds(self) -> bool:
+        with self._cv:
+            return self._llm_holds()
+
+    def begin_image(self, should_abort) -> bool:
+        """画像ジョブの直前に呼ぶ。LLM が使っている間は待つ。待機中に should_abort() が真になったら False"""
+        with self._cv:
+            while self._llm_holds():
+                if should_abort():
+                    return False
+                self._cv.wait(timeout=0.5)
+            self._image_busy = True
+            return True
+
+    def end_image(self):
+        with self._cv:
+            self._image_busy = False
+            self._cv.notify_all()
+
+    @contextmanager
+    def llm(self):
+        with self._cv:
+            self._llm += 1
+        try:
+            with self._cv:
+                while self._image_busy:
+                    self._cv.wait()
+            yield
+        finally:
+            with self._cv:
+                self._llm -= 1
+                self._llm_until = time.time() + LLM_GRACE_SEC
+                self._cv.notify_all()
+
+
+GPU_GATE = GpuGate()
 
 # 直近にAPIへ送った生リクエスト (デバッグ用)。全リクエストは output\<title>\api_log.jsonl にも残す
 LAST_REQUEST = {"time": None, "file": "", "payload": None, "infotext": ""}
@@ -792,6 +868,52 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
     def batchable(a, b):
         return a["seed"] < 0 and b["seed"] < 0 and all(a.get(k) == b.get(k) for k in batch_keys)
 
+    def render(j, folder, n):
+        """1ジョブ (n 枚) を生成して保存 → [(out_file, 実seed)]。停止されたら None"""
+        saved = []
+        if backend == "comfyui":
+            use_hires = bool(recipe.get("hiresFix", settings.get("generation", {}).get("enable_hr", False)))
+            results, actual_seed = comfy_render(j, settings, work_dir, folder, use_hires, n)
+            if JOB["stop"] or results is None:
+                return None
+            for raw, infotext in results[:n]:
+                out_file = make_out_file(folder, actual_seed)
+                save_png_bytes(out_file, raw, infotext)
+                saved.append((out_file, actual_seed))
+            return saved
+
+        payload = build_payload(j, recipe, settings)
+        LAST_REQUEST.update(time=time.strftime("%H:%M:%S"), file=folder,
+                            payload=payload, infotext="")
+        with open(work_dir / "api_log.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"file": folder, "payload": payload},
+                               ensure_ascii=False) + "\n")
+        resp = None
+        for attempt in range(3):
+            try:
+                r = requests.post(api, json=payload, timeout=900)
+                r.raise_for_status()
+                resp = r.json()
+                break
+            except Exception as e:
+                if attempt == 2 or JOB["stop"]:
+                    raise
+                time.sleep(10 * (attempt + 1))
+
+        # 中断された場合は途中結果 (黒画像やノイズ) が返るので保存せず終了
+        if JOB["stop"]:
+            return None
+
+        info = json.loads(resp.get("info") or "{}")
+        actual_seed = info.get("seed") if info.get("seed") is not None else j["seed"]
+        infotext = (info.get("infotexts") or [""])[0]
+        LAST_REQUEST["infotext"] = infotext
+
+        out_file = make_out_file(folder, actual_seed)
+        save_png(out_file, resp["images"][0], infotext)
+        saved.append((out_file, actual_seed))
+        return saved
+
     t0 = time.time()
     generated = 0
     try:
@@ -816,47 +938,20 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
                 group.append(jobs[i + len(group)])
             i += len(group)
 
-            saved = []   # [(out_file, actual_seed)]
-            if backend == "comfyui":
-                use_hires = bool(recipe.get("hiresFix", settings.get("generation", {}).get("enable_hr", False)))
-                results, actual_seed = comfy_render(j, settings, work_dir, folder, use_hires, len(group))
-                if JOB["stop"] or results is None:
-                    break
-                for raw, infotext in results[:len(group)]:
-                    out_file = make_out_file(folder, actual_seed)
-                    save_png_bytes(out_file, raw, infotext)
-                    saved.append((out_file, actual_seed))
-            else:
-                payload = build_payload(j, recipe, settings)
-                LAST_REQUEST.update(time=time.strftime("%H:%M:%S"), file=folder,
-                                    payload=payload, infotext="")
-                with open(work_dir / "api_log.jsonl", "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"file": folder, "payload": payload},
-                                       ensure_ascii=False) + "\n")
-                resp = None
-                for attempt in range(3):
-                    try:
-                        r = requests.post(api, json=payload, timeout=900)
-                        r.raise_for_status()
-                        resp = r.json()
-                        break
-                    except Exception as e:
-                        if attempt == 2 or JOB["stop"]:
-                            raise
-                        time.sleep(10 * (attempt + 1))
-
-                # 中断された場合は途中結果 (黒画像やノイズ) が返るので保存せず終了
-                if JOB["stop"]:
-                    break
-
-                info = json.loads(resp.get("info") or "{}")
-                actual_seed = info.get("seed") if info.get("seed") is not None else j["seed"]
-                infotext = (info.get("infotexts") or [""])[0]
-                LAST_REQUEST["infotext"] = infotext
-
-                out_file = make_out_file(folder, actual_seed)
-                save_png(out_file, resp["images"][0], infotext)
-                saved.append((out_file, actual_seed))
+            # LLM が GPU を使っている間は待つ (GpuGate)。待ち時間は ETA の計算から除く
+            if GPU_GATE.llm_holds():
+                JOB["current"] = "LLM の応答待ち (GPU を空けて待機中)"
+            wait_from = time.time()
+            if not GPU_GATE.begin_image(lambda: JOB["stop"]):
+                break
+            t0 += time.time() - wait_from
+            JOB["current"] = folder
+            try:
+                saved = render(j, folder, len(group))   # [(out_file, actual_seed)]
+            finally:
+                GPU_GATE.end_image()
+            if saved is None:
+                break
 
             for gj, (out_file, actual_seed) in zip(group, saved):
                 fname = out_file.name
@@ -900,10 +995,10 @@ def api_generate(body: dict = Body(...)):
             raise HTTPException(400, "recipe (レシピ本体) が必要です")
         mode = body.get("mode", "full")
         settings = load_settings()
-        characters = read_json(DATA_DIR / "characters.json")["characters"]
-        situ_data = read_json(DATA_DIR / "situations.json")
+        characters = read_data("characters")["characters"]
+        situ_data = read_data("situations")
         situations = situ_data["situations"]
-        faces = read_json(DATA_DIR / "faces.json")["faces"]
+        faces = read_data("faces")["faces"]
         jobs = resolve_jobs(recipe, settings, characters, situations, faces, mode,
                             body.get("stepIndex"), body.get("variationIndex"), body.get("count"),
                             situ_data.get("tagPrompts"), situ_data.get("tagNegatives"))
@@ -1185,10 +1280,10 @@ def api_plan(body: dict = Body(...)):
     if not isinstance(recipe, dict):
         raise HTTPException(400, "recipe が必要です")
     settings = load_settings()
-    characters = read_json(DATA_DIR / "characters.json")["characters"]
-    situ_data = read_json(DATA_DIR / "situations.json")
+    characters = read_data("characters")["characters"]
+    situ_data = read_data("situations")
     situations = situ_data["situations"]
-    faces = read_json(DATA_DIR / "faces.json")["faces"]
+    faces = read_data("faces")["faces"]
     jobs = resolve_jobs(recipe, settings, characters, situations, faces, "full", None,
                         tag_prompts=situ_data.get("tagPrompts"), tag_negatives=situ_data.get("tagNegatives"))
     lines = []
@@ -1302,6 +1397,456 @@ def api_queue_delete(item_id: int):
         JOB["queue"] = [q for q in JOB["queue"] if q["id"] != item_id]
         JOB["total"] = max(JOB["done"], JOB["total"] - len(hit["jobs"]))
         return {"ok": True, "queued": len(JOB["queue"]), "total": JOB["total"]}
+
+
+# ---------------------------------------------------------------- ローカルLLM (Strata 等の OpenAI 互換 API)
+# 自然文の依頼 → LLM → JSON の下書き → 正規化して GUI に返す。登録 (data/*.json への保存) は GUI 側で人が確認してから行う。
+# 種類 (character / outfit / situation) ごとの差分は LLM_KINDS に集約。refine (既存の改良) もここに足せば増やせる。
+# プロンプト本文は data/<settings.llm.promptDir>/<kind>.md の "## system" / "## create" / "## refine" 節 ({{変数}} を置換)。
+class LlmError(RuntimeError):
+    pass
+
+
+# テンプレートに関係なく system の末尾に必ず付ける規則
+LLM_FIXED_RULES = (
+    "Output exactly one JSON object that matches the given schema, with no extra text.\n"
+    "Every string value must start and end with a double quote, e.g. \"note\": \"text\". Do not use backslashes.\n"
+)
+
+# 正規化時に除外するタグ (語単位で判定)。LLM 出力専用で、ネガティブプロンプトとは無関係
+LLM_BLOCKED_WORDS = {
+}
+
+
+class LlmClient:
+    """OpenAI 互換 chat/completions の薄いクライアント (API 仕様差はここだけ直す)"""
+
+    def __init__(self, cfg: dict):
+        self.base = (cfg.get("baseUrl") or "http://127.0.0.1:8080/v1").rstrip("/")
+        self.model = cfg.get("model") or ""
+        self.headers = {"Authorization": f"Bearer {cfg['apiKey']}"} if cfg.get("apiKey") else {}
+        self.timeout = float(cfg.get("timeoutSec", 300))
+        self.temperature = cfg.get("temperature", 0.7)
+        self.max_tokens = int(cfg.get("maxTokens", 1500))
+
+    def _request(self, method, path, timeout, **kw):
+        try:
+            return requests.request(method, self.base + path, headers=self.headers, timeout=timeout, **kw)
+        except requests.ConnectionError:
+            raise LlmError(f"LLM サーバーに接続できません ({self.base})。Strata が起動しているか確認してください")
+        except requests.Timeout:
+            raise LlmError(f"LLM の応答がタイムアウトしました ({timeout:.0f}秒)")
+
+    @staticmethod
+    def _error_text(r):
+        try:
+            err = r.json().get("error")
+            if isinstance(err, dict):
+                return err.get("message") or json.dumps(err, ensure_ascii=False)
+            if err:
+                return str(err)
+        except Exception:
+            pass
+        return r.text[:300]
+
+    def models(self) -> list:
+        r = self._request("GET", "/models", 10)
+        if r.status_code >= 400:
+            raise LlmError(f"LLM {r.status_code}: {self._error_text(r)}")
+        return [m.get("id") for m in (r.json().get("data") or []) if m.get("id")]
+
+    def chat_json(self, messages: list, name: str, schema: dict):
+        """JSON Schema で形を固定して1回問い合わせる。戻り値は (dict, 生の返答文字列, モデル名)"""
+        model = self.model
+        if not model:
+            ids = self.models()
+            if not ids:
+                raise LlmError("LLM にモデルが読み込まれていません")
+            model = ids[0]
+        body = {
+            "model": model, "messages": messages, "stream": False,
+            "temperature": self.temperature, "max_tokens": self.max_tokens,
+            "response_format": {"type": "json_schema",
+                                "json_schema": {"name": name, "schema": schema, "strict": True}},
+        }
+        r = self._request("POST", "/chat/completions", self.timeout, json=body)
+        if r.status_code == 400 and "response_format" in r.text:
+            # json_schema 非対応のサーバー向け: json_object で再試行 (形はプロンプトと正規化で担保)
+            body["response_format"] = {"type": "json_object"}
+            r = self._request("POST", "/chat/completions", self.timeout, json=body)
+        if r.status_code >= 400 and "valid JSON" in r.text:
+            # Strata は生成を文法で縛らず事後に検証するだけなので、モデルが値の開き引用符を落とす
+            # ("note":説明文") と 502 になり生の返答も返らない。検証なしで取り直して parse_llm_json で修復する
+            print(f"[llm] {self._error_text(r)} → 検証なしで再試行", flush=True)
+            body.pop("response_format", None)
+            body["messages"] = _with_schema_directive(messages, schema)
+            r = self._request("POST", "/chat/completions", self.timeout, json=body)
+        if r.status_code >= 400:
+            raise LlmError(f"LLM {r.status_code}: {self._error_text(r)}")
+        data = r.json()
+        try:
+            content = data["choices"][0]["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError):
+            raise LlmError("LLM の返答に choices[0].message がありません")
+        return parse_llm_json(content), content, data.get("model") or model
+
+
+def _with_schema_directive(messages: list, schema: dict) -> list:
+    """response_format を使わないとき、スキーマを system に書き足す"""
+    directive = ("Return exactly one JSON object matching the JSON Schema below. "
+                 "No Markdown, code fences or text outside the JSON.\nJSON Schema:\n"
+                 + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
+    out = [dict(m) for m in messages]
+    if out and out[0].get("role") == "system":
+        out[0]["content"] = (out[0].get("content") or "") + "\n\n" + directive
+    else:
+        out.insert(0, {"role": "system", "content": directive})
+    return out
+
+
+def repair_llm_json(s: str) -> str:
+    """ローカルLLMがよく出す崩れを直す: 値の開き引用符の欠落 ("note":説明") と不正なエスケープ (\\( など)"""
+    # "key": の直後が JSON の値の始まりでない (日本語などの文字) なら開き引用符を補う
+    s = re.sub(r'("(?:[^"\\\n]|\\.)*"[ \t]*:[ \t]*)(?=[^\s"\[\{\-0-9tfn])', r'\1"', s)
+    # JSON のエスケープにならないバックスラッシュは文字として残す (\\ の組は消費して保持)
+    return re.sub(r'\\\\|\\(?!["\\/bfnrtu])', lambda m: m.group(0) if m.group(0) == "\\\\" else "\\\\", s)
+
+
+def parse_llm_json(text: str) -> dict:
+    """返答から JSON オブジェクトを取り出す (思考タグ・コードフェンス・前後の文は無視、軽い崩れは修復)"""
+    s = re.sub(r"<think>.*?</think>", "", text or "", flags=re.DOTALL).strip()
+    s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s).strip()
+    cands = [s, s[s.find("{"):s.rfind("}") + 1] if "{" in s else ""]
+    for cand in cands + [repair_llm_json(c) for c in cands if c]:
+        if not cand:
+            continue
+        try:
+            obj = json.loads(cand)
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            pass
+    raise LlmError("LLM の返答を JSON として読めませんでした: " + (text or "")[:200])
+
+
+def llm_load_template(settings: dict, kind: str) -> dict:
+    """data/<promptDir>/<kind>.md を "## 節名" で分割して {節名: 本文} を返す"""
+    d = DATA_DIR / ((settings.get("llm") or {}).get("promptDir") or "llm")
+    path = d / f"{kind}.md"
+    if not path.exists():
+        raise HTTPException(400, f"プロンプトテンプレートがありません: {path}")
+    sections, cur = {}, None
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        m = re.match(r"^##\s+(\w+)\s*$", line)
+        if m:
+            cur = m.group(1).lower()
+            sections[cur] = []
+        elif cur:
+            sections[cur].append(line)
+    return {k: "\n".join(v).strip() for k, v in sections.items()}
+
+
+def llm_render(template: str, vars: dict) -> str:
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(vars.get(m.group(1), "")), template)
+
+
+# ----- タグの正規化
+def split_prompt_tags(text: str) -> list:
+    """カンマ区切りで分割 ({a|b} や (tag:1.2) の内側のカンマでは切らない)"""
+    out, buf, depth = [], [], 0
+    for ch in str(text or ""):
+        if ch in "{(<[":
+            depth += 1
+        elif ch in "})>]":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            out.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    out.append("".join(buf))
+    return [t.strip() for t in out if t.strip()]
+
+
+def normalize_tag(tag: str) -> str:
+    t = re.sub(r"\s+", " ", tag.strip())
+    if not t or t[0] in "<{_" or "$$" in t:
+        return t   # LoRA / ワイルドカード / 動的プロンプトはそのまま
+    if re.search(r"[a-zA-Z]", t):
+        t = t.replace("_", " ").lower()   # ^_^ のような顔文字は触らない
+    # "name (series)" のような括弧は SD では強調記法になるのでエスケープ
+    m = re.fullmatch(r"([^()\\]+?) \(([^():\\]+)\)", t)
+    if m:
+        t = f"{m.group(1)} \\({m.group(2)}\\)"
+    return t
+
+
+def tag_dict_key(tag: str) -> str:
+    return tag.replace("\\(", "(").replace("\\)", ")").replace(" ", "_").lower()
+
+
+_TAG_INDEX = {"names": None, "aliases": None}
+
+
+def tag_index():
+    if _TAG_INDEX["names"] is None or len(_TAG_INDEX["names"]) != len(TAGS):
+        _TAG_INDEX["names"] = {name for name, _c, _a, _j in TAGS}
+        _TAG_INDEX["aliases"] = {a: name for name, _c, aliases, _j in TAGS for a in aliases}
+    return _TAG_INDEX
+
+
+def is_blocked_tag(tag: str) -> bool:
+    t = re.sub(r"[\\(){}\[\]:0-9.]", " ", tag.lower())
+    return any(w in LLM_BLOCKED_WORDS for w in re.split(r"[\s_\-]+", t) if w)
+
+
+def normalize_tag_text(text, field: str, warnings: list) -> str:
+    """タグ列を正規化し、除外タグを落とし、辞書に無いタグを警告に積む"""
+    idx = tag_index()
+    out, seen = [], set()
+    for raw in split_prompt_tags(text):
+        t = normalize_tag(raw)
+        if not t or t in seen:
+            continue
+        if is_blocked_tag(t):
+            warnings.append({"level": "blocked", "field": field, "tag": t,
+                             "text": f"{field}: 除外したタグ「{t}」"})
+            continue
+        plain = t[0] not in "<{_(" and "$$" not in t and ":" not in t
+        if plain and idx["names"]:
+            key = tag_dict_key(t)
+            if key in idx["aliases"] and key not in idx["names"]:
+                # 別名は辞書の正式名に置き換える (例: braided hair → braid)
+                canon = normalize_tag(idx["aliases"][key])
+                warnings.append({"level": "info", "field": field, "tag": canon,
+                                 "text": f"{field}: 「{t}」を正式名「{canon}」に置き換えました"})
+                t = canon
+            elif key not in idx["names"]:
+                warnings.append({"level": "unknown", "field": field, "tag": t,
+                                 "text": f"{field}: タグ辞書に無い「{t}」"})
+        if t in seen:
+            continue
+        seen.add(t)
+        out.append(t)
+    return ", ".join(out)
+
+
+def slugify_id(s: str, fallback: str) -> str:
+    v = re.sub(r"[^a-z0-9_]+", "_", str(s or "").lower()).strip("_")
+    return v or fallback
+
+
+def unique_id(base: str, taken) -> str:
+    if base not in taken:
+        return base
+    n = 2
+    while f"{base}_{n}" in taken:
+        n += 1
+    return f"{base}_{n}"
+
+
+def _str_props(*names):
+    return {n: {"type": "string"} for n in names}
+
+
+def _obj_schema(props: dict) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+def llm_context():
+    return {
+        "characters": read_data("characters")["characters"],
+        "situations": read_data("situations")["situations"],
+        "faces": read_data("faces")["faces"],
+    }
+
+
+def _find_char(ctx, char_id):
+    return next((c for c in ctx["characters"] if c.get("id") == char_id), None) if char_id else None
+
+
+def _char_summary(c) -> str:
+    if not c:
+        return "(指定なし)"
+    return "\n".join(x for x in [
+        f"name: {c.get('name', '')}", f"series: {c.get('series', '')}",
+        f"description: {c.get('description', '')}", f"appearance tags: {c.get('base', '')}",
+    ] if x.split(": ", 1)[1])
+
+
+# --- character
+def _character_schema(ctx, settings):
+    outfit = _obj_schema(_str_props("key", "tags", "note"))
+    props = _str_props("id", "name", "series", "base", "description")
+    props["outfits"] = {"type": "array", "items": outfit}
+    return _obj_schema(props)
+
+
+def _character_vars(inp, existing, ctx, settings):
+    return {"series": inp.get("series", ""), "name": inp.get("name", ""), "text": inp.get("text", ""),
+            "existing": json.dumps(existing or {}, ensure_ascii=False, indent=2)}
+
+
+def _character_normalize(obj, inp, ctx, settings, warnings):
+    taken = {c.get("id") for c in ctx["characters"]}
+    name = str(obj.get("name") or inp.get("name") or "").strip()
+    outfits, notes = {}, {}
+    for o in obj.get("outfits") or []:
+        if not isinstance(o, dict):
+            continue
+        key = slugify_id(o.get("key"), f"outfit{len(outfits) + 1}")
+        key = unique_id(key, outfits)
+        outfits[key] = normalize_tag_text(o.get("tags", ""), f"outfits.{key}", warnings)
+        notes[key] = str(o.get("note") or "").strip()
+    if outfits and "normal" not in outfits:   # 先頭を既定服装 normal にそろえる
+        first = next(iter(outfits))
+        outfits = {("normal" if k == first else k): v for k, v in outfits.items()}
+        notes = {("normal" if k == first else k): v for k, v in notes.items()}
+    outfits.setdefault("normal", "")
+    return {
+        "id": unique_id(slugify_id(obj.get("id") or name, "char"), taken),
+        "name": name,
+        "series": str(obj.get("series") or inp.get("series") or "").strip(),
+        "base": normalize_tag_text(obj.get("base", ""), "base", warnings),
+        "description": str(obj.get("description") or "").strip(),
+        "outfits": outfits, "outfitNotes": notes,
+    }
+
+
+# --- outfit
+def _outfit_schema(ctx, settings):
+    return _obj_schema(_str_props("key", "tags", "note"))
+
+
+def _outfit_vars(inp, existing, ctx, settings):
+    c = _find_char(ctx, inp.get("characterId"))
+    if not c:
+        raise HTTPException(400, "服装の依頼には対象キャラ (characterId) が必要です")
+    return {"character": _char_summary(c), "text": inp.get("text", ""),
+            "existingKeys": ", ".join((c.get("outfits") or {}).keys()) or "(なし)",
+            "existing": json.dumps(existing or {}, ensure_ascii=False, indent=2)}
+
+
+def _outfit_normalize(obj, inp, ctx, settings, warnings):
+    c = _find_char(ctx, inp.get("characterId")) or {}
+    key = slugify_id(obj.get("key"), "outfit")
+    if key in (c.get("outfits") or {}):
+        warnings.append({"level": "info", "field": "key", "tag": key,
+                         "text": f"服装キー「{key}」は既にあります (登録時に上書きするか確認します)"})
+    return {"key": key, "tags": normalize_tag_text(obj.get("tags", ""), "tags", warnings),
+            "note": str(obj.get("note") or "").strip()}
+
+
+# --- situation
+def _situation_categories(settings):
+    return settings.get("situationCategories") or ["その他"]
+
+
+def _situation_schema(ctx, settings):
+    props = _str_props("id", "name", "base", "negativeExtra", "notes")
+    props["category"] = {"type": "string", "enum": _situation_categories(settings)}
+    props["variations"] = {"type": "array", "items": {"type": "string"}}
+    props["defaultFace"] = {"type": "string", "enum": ["none"] + [f["id"] for f in ctx["faces"]]}
+    props["defaultSize"] = {"type": "string", "enum": list((settings.get("sizes") or {"portrait_v": {}}).keys())}
+    return _obj_schema(props)
+
+
+def _situation_vars(inp, existing, ctx, settings):
+    c = _find_char(ctx, inp.get("characterId"))
+    outfit_key = inp.get("outfit") or "normal"
+    outfit_tags = ((c or {}).get("outfits") or {}).get(outfit_key) \
+        or (settings.get("outfitTemplates") or {}).get(outfit_key, "")
+    outfit_note = ((c or {}).get("outfitNotes") or {}).get(outfit_key, "")
+    sizes = settings.get("sizes") or {}
+    return {
+        "character": _char_summary(c),
+        "outfit": f"{outfit_key}: {outfit_tags}" + (f" ({outfit_note})" if outfit_note else ""),
+        "text": inp.get("text", ""),
+        "category": inp.get("category") or "(LLM に任せる)",
+        "categories": ", ".join(_situation_categories(settings)),
+        "faces": "\n".join([f"- none: 指定なし"] + [f"- {f['id']}: {f.get('name', '')}" for f in ctx["faces"]]),
+        "sizes": "\n".join(f"- {k}: {v.get('width')}x{v.get('height')}" for k, v in sizes.items()),
+        "variationCount": (settings.get("llm") or {}).get("variationCount", 4),
+        "existing": json.dumps(existing or {}, ensure_ascii=False, indent=2),
+    }
+
+
+def _situation_normalize(obj, inp, ctx, settings, warnings):
+    taken = {s.get("id") for s in ctx["situations"]}
+    cats = _situation_categories(settings)
+    face_ids = {f["id"] for f in ctx["faces"]}
+    sizes = list((settings.get("sizes") or {}).keys()) or ["portrait_v"]
+    name = str(obj.get("name") or "").strip() or "LLMシチュエーション"
+    category = inp.get("category") or obj.get("category")
+    if category not in cats:
+        category = cats[-1]
+    face = obj.get("defaultFace")
+    size = obj.get("defaultSize")
+    variations = []
+    for i, v in enumerate(obj.get("variations") or []):
+        t = normalize_tag_text(v, f"variations[{i + 1}]", warnings)
+        if t and t not in variations:
+            variations.append(t)
+    return {
+        "id": unique_id(slugify_id(obj.get("id") or name, f"situ_{int(time.time()) % 100000}"), taken),
+        "name": name, "category": category, "tags": [],
+        "base": normalize_tag_text(obj.get("base", ""), "base", warnings),
+        "variations": variations,
+        "negativeExtra": normalize_tag_text(obj.get("negativeExtra", ""), "negativeExtra", []),
+        "defaultOutfit": inp.get("outfit") or "normal",
+        "defaultFace": face if face in face_ids else "none",
+        "defaultSize": size if size in sizes else sizes[0],
+        "notes": str(obj.get("notes") or "").strip(),
+    }
+
+
+LLM_KINDS = {
+    "character": {"schema": _character_schema, "vars": _character_vars, "normalize": _character_normalize},
+    "outfit": {"schema": _outfit_schema, "vars": _outfit_vars, "normalize": _outfit_normalize},
+    "situation": {"schema": _situation_schema, "vars": _situation_vars, "normalize": _situation_normalize},
+}
+
+
+@app.get("/api/llm/models")
+def api_llm_models():
+    cfg = load_settings().get("llm") or {}
+    try:
+        ids = LlmClient(cfg).models()
+    except LlmError as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True, "baseUrl": cfg.get("baseUrl", ""), "model": cfg.get("model", ""), "models": ids}
+
+
+@app.post("/api/llm/generate")
+def api_llm_generate(body: dict = Body(...)):
+    kind = body.get("kind")
+    spec = LLM_KINDS.get(kind)
+    if not spec:
+        raise HTTPException(400, f"不明な kind: {kind}")
+    mode = body.get("mode") or "create"
+    settings = load_settings()
+    cfg = dict(settings.get("llm") or {})
+    if body.get("model"):
+        cfg["model"] = body["model"]
+    inp = body.get("input") or {}
+    ctx = llm_context()
+    tmpl = llm_load_template(settings, kind)
+    if mode not in tmpl or "system" not in tmpl:
+        raise HTTPException(400, f"{kind}.md に「## system」と「## {mode}」の節が必要です")
+    vars = spec["vars"](inp, body.get("existing"), ctx, settings)
+    messages = [
+        {"role": "system", "content": llm_render(tmpl["system"], vars) + "\n\n" + LLM_FIXED_RULES},
+        {"role": "user", "content": llm_render(tmpl[mode], vars)},
+    ]
+    try:
+        # 画像生成と GPU を取り合うと両方が極端に遅くなるので、実行中の画像ジョブが終わるのを待ってから投げる
+        with GPU_GATE.llm():
+            obj, raw, model = LlmClient(cfg).chat_json(messages, kind, spec["schema"](ctx, settings))
+    except LlmError as e:
+        raise HTTPException(502, str(e))
+    warnings = []
+    draft = spec["normalize"](obj, inp, ctx, settings, warnings)
+    return {"draft": draft, "warnings": warnings, "raw": raw, "model": model}
 
 
 # ---------------------------------------------------------------- 静的配信

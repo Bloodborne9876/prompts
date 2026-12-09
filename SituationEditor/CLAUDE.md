@@ -31,6 +31,21 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 - モデル共有は `ComfyUI/extra_model_paths.yaml` で WebUI の `models` を参照
 - `scripts/Invoke-Generate.ps1` / `verify_shift.py` は WebUI 専用
 
+### ローカルLLM (🤖 LLM作成タブ)
+
+- 接続先は `settings.llm` (`baseUrl` 既定 `http://127.0.0.1:8080/v1` = Strata / `model` / `apiKey` / `temperature` / `maxTokens` / `timeoutSec` / `variationCount` / `promptDir`)。OpenAI 互換 `POST /chat/completions` と `GET /models` を使う。API 依存は `server.py` の `LlmClient` に隔離
+- `POST /api/llm/generate` `{kind, mode, input, model?, existing?}` → `{draft, warnings, raw, model}`。`GET /api/llm/models` は接続確認
+- 種類ごとの差分 (出力 JSON Schema / テンプレート変数 / 正規化) は `LLM_KINDS` に集約。kind は character / outfit / situation、mode は create / refine (refine は API とテンプレートのみで UI 未実装)。新しい種類はここに足す
+- `response_format: json_schema` で形を固定 (400 で拒否されたら json_object で再試行)。返答は `parse_llm_json()` で思考タグ・コードフェンスを除いて読む
+- Strata は文法で縛らず事後検証するだけなので、モデルが値の開き引用符を落とす (`"note":説明文"`、キャラの outfits で頻発) と 502 `model did not return valid JSON` になる。その場合は response_format なしでスキーマを system に書き足して取り直し、`repair_llm_json()` (引用符補完・不正エスケープの二重化) で読む
+- テンプレートでは括弧をエスケープさせない (`\(` は JSON の不正エスケープになる)。`name (series)` のエスケープは正規化側で付ける
+- 正規化: タグは `_`→空白・小文字化・`name (series)` の括弧エスケープ・重複除去。`LLM_BLOCKED_WORDS` に当たるタグは除外して warning (level `blocked`)、タグ辞書に無いものは削除せず warning (`unknown`)。id は slug 化して既存と重ならないようにする
+- テンプレート (`data/llm/*.md`) は system 節の末尾に `LLM_FIXED_RULES` が必ず付く
+- 登録 (data/*.json への追加) は GUI 側。結果欄はすべて手で編集でき、シチュのプレビューは `composePrompt()` を使う
+- 画像生成: 依頼行の「🎨 画像生成 ×N枚」で結果のプロンプトを `/api/generate-free` に積む (`llmQueueGen()`。サイズは結果の既定、steps/同時生成/Hires/Spectrum はフリータブの値、seed ランダム。フリータブの入力欄は書き換えない)
+- GPU の排他 (`server.py` の `GpuGate` / `GPU_GATE`): LLM と画像生成を同じ GPU で同時に走らせると VRAM が溢れて両方とも桁違いに遅くなる (Strata 90 tok/s → 10 tok/s 台、画像もほぼ停止) ため、`/api/llm/generate` は実行中の画像ジョブ (1枚/1バッチ) の終了を待ってから Strata に投げ、`run_generation()` は LLM の実行中・開始待ちの間と終了後 `LLM_GRACE_SEC` (5秒、件数 N の連続送信の合間に割り込ませないため) は次のジョブを始めない。待機中は進捗の current に「LLM の応答待ち」と出る
+- シチュの「件数」N: 同じ依頼を N 回順に LLM へ送り、2件目以降は直下に新しい行 (status `queued`) を作る。「作成後に生成」なら全件作り終えてからまとめてキューに積む (LLM と画像生成を交互にするとモデル載せ替えが毎回起きるため)。未登録下書き同士の id 重複は `uniqLlmSituId()` で `_2` などを付けて避ける。見出しの「🎨 未登録の結果をまとめて生成」は status `done` の行を一括投入
+
 ## 技術スタック
 
 - **サーバー**: Python 3 / FastAPI / uvicorn
@@ -46,8 +61,10 @@ editor.html            GUI (サーバーから配信)
 start_editor.bat       起動ランチャー
 data/
   settings.json        API URL / サイズプリセット / 生成パラメータ / ポート
-  characters.json      キャラ定義 (base + 服装パターン)
-  situations.json      シチュエーションライブラリ (フェーズ分類済み、tags[] でタグ絞り込み可)
+  characters.json      キャラ定義 (base + 服装パターン outfits + 服装メモ outfitNotes + LLM に渡す説明 description + 任意の source)
+  situations.json      シチュエーションライブラリ (category で分類、tags[] でタグ絞り込み可、LLM 由来は source 付き)
+  llm_requests.json    LLM作成タブの依頼行 (kind / input / status / result / warnings)
+  llm/*.md             LLM への指示文テンプレート (character / outfit / situation。"## system" / "## create" / "## refine" 節)
   faces.json           表情プリセット (ワイルドカード記法 `__face/xxx__` や `2-5$${a,b,c}` も可)
   styles.json           フリータブ用のスタイル (よく使うポジ+ネガのプリセット) 保存先
 recipes/*.json         レシピ = 1作品の設計図
@@ -57,15 +74,17 @@ scripts/               CLI版生成・取り込み・検証・PNGプロンプト
 library/               situations.json の可読エクスポート (自動生成)
 ```
 
-`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
+`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles, llm_requests}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
+settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組みを返す (`read_data()`)。サーバー内でも data を読むときは `read_data()` を使う。
 
 ## GUI タブ構成 (editor.html)
 
 - **レシピ** — キャラ×シチュエーションの組み合わせで本生成 / ステップ単位生成 / テスト生成 (🧪) / DryRun (📄) / 再開 (⏩)
-- **シチュエーション** — シチュエーションライブラリの編集。名前/id/タグ検索 + タグ絞り込みセレクトあり
+- **シチュエーション** — シチュエーションライブラリの編集。名前/id/タグ検索 + タグ絞り込みセレクトあり。一覧はカテゴリ (`settings.situationCategories` の順、末尾が受け皿) でグループ分け。旧データの `phase` は読み込み時に category として扱い、保存時に category へ移す
 - **表情** — faces.json の編集
-- **キャラ** — characters.json の編集 (base + 服装パターン)
-- **フリー** — レシピを使わずプロンプト直打ちで生成する WebUI 的モード。スタイル(よく使う)プリセットの保存/適用、「📝 シチュエーション化」(直接プロンプトをシチュエーションとして登録。2回目以降は前回との差分タグのみ自動採用) に対応
+- **キャラ** — characters.json の編集 (base + 服装パターン + 説明)
+- **🤖 LLM作成** — 自然文の依頼をローカルLLMに送り、返った下書きを編集して登録する (下記「ローカルLLM」)
+- **フリー** — レシピを使わずプロンプト直打ちで生成する WebUI 的モード。ネガティブプリセットの上書き/新規保存/既定化/削除 (`updateSettingsOnDisk()` でディスクの最新 settings に適用して保存)、スタイル(よく使う)プリセットの保存/適用、「📝 シチュエーション化」(直接プロンプトをシチュエーションとして登録。2回目以降は前回との差分タグのみ自動採用) に対応
 - **ギャラリー** — output/ 配下の生成画像を folder/日付/ファイル名で絞り込み表示、選択削除、PNG infotext 表示
 - **設定** — settings.json の直接編集 (品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ)
 
