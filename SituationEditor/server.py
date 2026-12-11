@@ -12,6 +12,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import random
 import re
 import threading
@@ -1418,13 +1419,51 @@ LLM_BLOCKED_WORDS = {
 }
 
 
+SECRETS_FILE = DATA_DIR / "secrets.json"   # API キー置き場 (git 管理外、/api/data からは読めない)
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+LLM_PROVIDERS = ("local", "openrouter")
+
+
+def read_secrets() -> dict:
+    try:
+        return json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def llm_effective_cfg(settings: dict, provider: str = None) -> dict:
+    """settings.llm からプロバイダ別の接続設定を組み立てる。
+    local = settings.llm 直下 (Strata など)。openrouter = settings.llm.openrouter で上書き
+    (temperature / maxTokens / timeoutSec は未指定なら直下の値を引き継ぐ)。
+    OpenRouter の API キーは llm.openrouter.apiKey > 環境変数 OPENROUTER_API_KEY > data/secrets.json の openrouterApiKey"""
+    llm = settings.get("llm") or {}
+    prov = provider or llm.get("provider") or "local"
+    if prov not in LLM_PROVIDERS:
+        raise LlmError(f"不明な LLM プロバイダ: {prov}")
+    if prov == "local":
+        cfg = {k: v for k, v in llm.items() if k != "openrouter"}
+    else:
+        orc = llm.get("openrouter") or {}
+        cfg = {k: llm[k] for k in ("temperature", "maxTokens", "timeoutSec") if k in llm}
+        cfg.update({k: v for k, v in orc.items() if v not in (None, "")})
+        cfg.setdefault("baseUrl", OPENROUTER_BASE_URL)
+        cfg["apiKey"] = (orc.get("apiKey") or os.environ.get("OPENROUTER_API_KEY")
+                         or read_secrets().get("openrouterApiKey") or "")
+    cfg["provider"] = prov
+    return cfg
+
+
 class LlmClient:
     """OpenAI 互換 chat/completions の薄いクライアント (API 仕様差はここだけ直す)"""
 
     def __init__(self, cfg: dict):
+        self.provider = cfg.get("provider") or "local"
+        self.remote = self.provider != "local"
         self.base = (cfg.get("baseUrl") or "http://127.0.0.1:8080/v1").rstrip("/")
         self.model = cfg.get("model") or ""
         self.headers = {"Authorization": f"Bearer {cfg['apiKey']}"} if cfg.get("apiKey") else {}
+        if self.provider == "openrouter":
+            self.headers["X-Title"] = "SituationEditor"
         self.timeout = float(cfg.get("timeoutSec", 300))
         self.temperature = cfg.get("temperature", 0.7)
         self.max_tokens = int(cfg.get("maxTokens", 1500))
@@ -1433,7 +1472,8 @@ class LlmClient:
         try:
             return requests.request(method, self.base + path, headers=self.headers, timeout=timeout, **kw)
         except requests.ConnectionError:
-            raise LlmError(f"LLM サーバーに接続できません ({self.base})。Strata が起動しているか確認してください")
+            hint = "ネットワークを確認してください" if self.remote else "Strata が起動しているか確認してください"
+            raise LlmError(f"LLM サーバーに接続できません ({self.base})。{hint}")
         except requests.Timeout:
             raise LlmError(f"LLM の応答がタイムアウトしました ({timeout:.0f}秒)")
 
@@ -1455,9 +1495,20 @@ class LlmClient:
             raise LlmError(f"LLM {r.status_code}: {self._error_text(r)}")
         return [m.get("id") for m in (r.json().get("data") or []) if m.get("id")]
 
+    def check_key(self) -> dict:
+        """OpenRouter の API キーを確かめる (/models はキー無しでも通るため)。戻り値は /key の data"""
+        if not self.headers.get("Authorization"):
+            raise LlmError("OpenRouter の API キーがありません (data/secrets.json の openrouterApiKey か環境変数 OPENROUTER_API_KEY)")
+        r = self._request("GET", "/key", 10)
+        if r.status_code >= 400:
+            raise LlmError(f"OpenRouter {r.status_code}: {self._error_text(r)}")
+        return r.json().get("data") or {}
+
     def chat_json(self, messages: list, name: str, schema: dict):
         """JSON Schema で形を固定して1回問い合わせる。戻り値は (dict, 生の返答文字列, モデル名)"""
         model = self.model
+        if not model and self.remote:
+            raise LlmError("OpenRouter のモデルが未指定です (設定タブの llm.openrouter.model か、LLM作成タブのモデル選択)")
         if not model:
             ids = self.models()
             if not ids:
@@ -1470,11 +1521,11 @@ class LlmClient:
                                 "json_schema": {"name": name, "schema": schema, "strict": True}},
         }
         r = self._request("POST", "/chat/completions", self.timeout, json=body)
-        if r.status_code == 400 and "response_format" in r.text:
+        if r.status_code == 400 and ("response_format" in r.text or self.remote):
             # json_schema 非対応のサーバー向け: json_object で再試行 (形はプロンプトと正規化で担保)
             body["response_format"] = {"type": "json_object"}
             r = self._request("POST", "/chat/completions", self.timeout, json=body)
-        if r.status_code >= 400 and "valid JSON" in r.text:
+        if r.status_code >= 400 and ("valid JSON" in r.text or (self.remote and r.status_code == 400)):
             # Strata は生成を文法で縛らず事後に検証するだけなので、モデルが値の開き引用符を落とす
             # ("note":説明文") と 502 になり生の返答も返らない。検証なしで取り直して parse_llm_json で修復する
             print(f"[llm] {self._error_text(r)} → 検証なしで再試行", flush=True)
@@ -1751,7 +1802,27 @@ def _situation_schema(ctx, settings):
     return _obj_schema(props)
 
 
+LLM_MAX_FRAMES = 12
+
+
+def _situation_frames(inp) -> int:
+    """コマ数 (0 = 指定なし。LLM に variationCount 前後で任せる)"""
+    try:
+        return max(0, min(int(inp.get("frames") or 0), LLM_MAX_FRAMES))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _situation_vars(inp, existing, ctx, settings):
+    frames = _situation_frames(inp)
+    vcount = (settings.get("llm") or {}).get("variationCount", 4)
+    if frames:
+        rule = (f"ちょうど {frames} 件 (1件 = 1コマ)。状況に書かれた動作を、書かれた順番どおりに1コマずつ割り当てる。"
+                "場所・時間帯・光・カメラの距離など全コマで変えないものは base に入れ、"
+                "各コマにはそのコマの動作・ポーズ・手の動き・視線・アングル・小物のタグだけを 3〜8 個書く。")
+    else:
+        rule = (f"差分ごとに追加するタグ列。{vcount} 件前後、1件あたり 3〜8 タグ。"
+                "ポーズ・視線・手の動き・小物・アングルなどを変えて、絵として違いが出るようにする。")
     c = _find_char(ctx, inp.get("characterId"))
     outfit_key = inp.get("outfit") or "normal"
     outfit_tags = ((c or {}).get("outfits") or {}).get(outfit_key) \
@@ -1766,7 +1837,9 @@ def _situation_vars(inp, existing, ctx, settings):
         "categories": ", ".join(_situation_categories(settings)),
         "faces": "\n".join([f"- none: 指定なし"] + [f"- {f['id']}: {f.get('name', '')}" for f in ctx["faces"]]),
         "sizes": "\n".join(f"- {k}: {v.get('width')}x{v.get('height')}" for k, v in sizes.items()),
-        "variationCount": (settings.get("llm") or {}).get("variationCount", 4),
+        "variationCount": vcount,
+        "frames": f"{frames} コマ (variations をちょうど {frames} 件、動作の順番どおりに)" if frames else "(LLM に任せる)",
+        "variationRule": rule,
         "existing": json.dumps(existing or {}, ensure_ascii=False, indent=2),
     }
 
@@ -1782,11 +1855,16 @@ def _situation_normalize(obj, inp, ctx, settings, warnings):
         category = cats[-1]
     face = obj.get("defaultFace")
     size = obj.get("defaultSize")
+    frames = _situation_frames(inp)
     variations = []
     for i, v in enumerate(obj.get("variations") or []):
         t = normalize_tag_text(v, f"variations[{i + 1}]", warnings)
-        if t and t not in variations:
+        # コマ指定時は同じポーズのコマもあり得るので重複を残す (順番 = コマ番号)
+        if t and (frames or t not in variations):
             variations.append(t)
+    if frames and len(variations) != frames:
+        warnings.append({"level": "info", "field": "variations", "tag": "",
+                         "text": f"コマ数 {frames} に対して {len(variations)} 件返りました (variations 欄で調整してください)"})
     return {
         "id": unique_id(slugify_id(obj.get("id") or name, f"situ_{int(time.time()) % 100000}"), taken),
         "name": name, "category": category, "tags": [],
@@ -1797,6 +1875,7 @@ def _situation_normalize(obj, inp, ctx, settings, warnings):
         "defaultFace": face if face in face_ids else "none",
         "defaultSize": size if size in sizes else sizes[0],
         "notes": str(obj.get("notes") or "").strip(),
+        "frames": frames,   # GUI 表示用。登録時 (situFromLlm) には持ち込まない
     }
 
 
@@ -1808,13 +1887,19 @@ LLM_KINDS = {
 
 
 @app.get("/api/llm/models")
-def api_llm_models():
-    cfg = load_settings().get("llm") or {}
+def api_llm_models(provider: str = None):
     try:
-        ids = LlmClient(cfg).models()
+        cfg = llm_effective_cfg(load_settings(), provider)
+        client = LlmClient(cfg)
+        key = client.check_key() if cfg["provider"] == "openrouter" else None
+        ids = sorted(client.models()) if client.remote else client.models()
     except LlmError as e:
         raise HTTPException(502, str(e))
-    return {"ok": True, "baseUrl": cfg.get("baseUrl", ""), "model": cfg.get("model", ""), "models": ids}
+    out = {"ok": True, "provider": cfg["provider"], "baseUrl": client.base, "model": cfg.get("model", ""), "models": ids}
+    if key is not None:
+        out["usage"] = key.get("usage")
+        out["limitRemaining"] = key.get("limit_remaining")
+    return out
 
 
 @app.post("/api/llm/generate")
@@ -1825,7 +1910,10 @@ def api_llm_generate(body: dict = Body(...)):
         raise HTTPException(400, f"不明な kind: {kind}")
     mode = body.get("mode") or "create"
     settings = load_settings()
-    cfg = dict(settings.get("llm") or {})
+    try:
+        cfg = llm_effective_cfg(settings, body.get("provider"))
+    except LlmError as e:
+        raise HTTPException(400, str(e))
     if body.get("model"):
         cfg["model"] = body["model"]
     inp = body.get("input") or {}
@@ -1839,9 +1927,15 @@ def api_llm_generate(body: dict = Body(...)):
         {"role": "user", "content": llm_render(tmpl[mode], vars)},
     ]
     try:
-        # 画像生成と GPU を取り合うと両方が極端に遅くなるので、実行中の画像ジョブが終わるのを待ってから投げる
-        with GPU_GATE.llm():
-            obj, raw, model = LlmClient(cfg).chat_json(messages, kind, spec["schema"](ctx, settings))
+        client = LlmClient(cfg)
+        schema = spec["schema"](ctx, settings)
+        if client.remote:
+            # OpenRouter などリモートは GPU を使わないので画像生成と並行してよい
+            obj, raw, model = client.chat_json(messages, kind, schema)
+        else:
+            # 画像生成と GPU を取り合うと両方が極端に遅くなるので、実行中の画像ジョブが終わるのを待ってから投げる
+            with GPU_GATE.llm():
+                obj, raw, model = client.chat_json(messages, kind, schema)
     except LlmError as e:
         raise HTTPException(502, str(e))
     warnings = []

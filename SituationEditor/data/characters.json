@@ -55,6 +55,31 @@
         "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-enpitsu-ja-ud-q4-k-xl",
         "createdAt": "2026-12-09T09:17:33.856Z"
       }
+    },
+    {
+      "id": "himesaki_rinami",
+      "name": "姫崎莉波",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, himesaki rinami, gakuen idolmaster, long hair, brown hair, single side bun, blue eyes, large breasts, thin eyes, gentle expression",
+      "description": "茶色のロングヘアを横にまとめたお団子にした、青色の目を持つ清楚な少女。初星学園の制服を身にまとい、大柄な胸と落ち着いた atmosphere を併せ持つ、お嬢様な風格のあるキャラ。笑顔を浮かべた柔らかい印象で、丁寧な物腰を想像させる外見。",
+      "outfits": {
+        "normal": "school uniform, blazer, jacket, white shirt, blue neck ribbon , hatsuboshi gakuen school uniform, pleated skirt, black thighhighs,  zettai ryouiki,",
+        "idol": "idol costume, frilled dress, white dress, ribbon choker, wrist cuffs, thighhighs, high heels",
+        "casual": "casual clothes, oversized sweater, jeans, sneakers, hair ribbon"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。ブレザーと合わせた標準姿。",
+        "idol": "ステージ用のアイドル衣装。フリルの多い白基調のドレス。",
+        "casual": "休日私服。ゆったりしたニットとジーンズ。"
+      },
+      "notes": "",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxf9t9an32gh",
+        "request": "学園アイドルマスター / 姫崎莉波 / himesaki_rinami blue eyes, large breasts, long hair, brown hair, side hair bun, jacket, breasts, blue eyes, school uniform, large breasts, long hair, shirt, brown hair, side hair bun, blazer , hatsuboshi gakuen school uniform",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "createdAt": "2026-12-09T22:22:53.925Z"
+      }
     }
   ]
 }

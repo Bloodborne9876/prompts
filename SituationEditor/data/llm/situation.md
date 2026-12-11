@@ -1,6 +1,8 @@
 # シチュエーション作成用テンプレート
 # 使える変数: {{character}} {{outfit}} {{text}} {{category}} {{categories}} {{faces}} {{sizes}}
-#             {{variationCount}} {{existing}} (refine 時の既存データ JSON)
+#             {{variationCount}} {{frames}} (コマ数の説明。未指定なら「(LLM に任せる)」)
+#             {{variationRule}} (variations の作り方。コマ数指定の有無でサーバーが切り替える)
+#             {{existing}} (refine 時の既存データ JSON)
 
 ## system
 あなたは Stable Diffusion (Danbooru タグ形式) のプロンプト作成アシスタントです。
@@ -19,7 +21,7 @@
 - name: 日本語の短い名前
 - category: 指定された候補から最も近いものを選ぶ (どれにも当てはまらないときだけ最後の候補)
 - base: すべての差分に共通するタグ (場所、時間帯、構図、カメラアングル、主な行動、光)
-- variations: 差分ごとに追加するタグ列。{{variationCount}} 件前後、1件あたり 3〜8 タグ。ポーズ・視線・手の動き・小物・アングルなどを変えて、絵として違いが出るようにする。
+- variations: {{variationRule}}
 - negativeExtra: このシチュエーションで特に避けたいもの (無ければ空文字)
 - defaultFace: 候補の表情 id から合うものを選ぶ (無ければ "none")
 - defaultSize: 候補のサイズから構図に合うものを選ぶ
@@ -39,6 +41,8 @@
 
 サイズの候補:
 {{sizes}}
+
+コマ数: {{frames}}
 
 状況: {{text}}
 

@@ -294,11 +294,12 @@
 <!-- ============ LLM作成 ============ -->
 <main id="tab-llm">
   <div class="toolbar">
+    <label title="チェックで OpenRouter (settings の llm.openrouter)、外すとローカルLLM (llm.baseUrl)。状態は settings.json の llm.provider に保存"><input type="checkbox" id="llmUseOpenRouter"> ☁ OpenRouter</label>
     <span>LLM: <span id="llmConn" class="hint">未確認</span></span>
-    <select id="llmModel" style="min-width:220px" title="送信に使うモデル（空 = 設定タブの llm.model、それも空なら読み込まれている先頭のモデル）"><option value="">（既定のモデル）</option></select>
+    <select id="llmModel" style="min-width:220px" title="送信に使うモデル（空 = 設定タブの llm.model / llm.openrouter.model。ローカルでそれも空なら読み込まれている先頭のモデル）"><option value="">（既定のモデル）</option></select>
     <button class="ghost" id="llmCheck">🔌 接続確認</button>
     <button class="ghost help-btn" data-help="llm" title="使い方">❓</button>
-    <span class="hint">送信先は設定タブの <code>llm.baseUrl</code>、依頼文のテンプレートは <code>data/llm/*.md</code></span>
+    <span class="hint">送信先は設定タブの <code>llm.baseUrl</code>（OpenRouter 時は <code>llm.openrouter</code>）、依頼文のテンプレートは <code>data/llm/*.md</code></span>
   </div>
   <section class="llm-sec">
     <div class="llm-sec-head"><h3>👤 キャラ</h3><button class="ghost" data-llm-add="character">＋ 追加</button><span class="hint">作品名とキャラ名から、外見タグ・服装パターン・説明を作る</span></div>
@@ -457,6 +458,7 @@ async function loadAll() {
   faces = (await api.get('/api/data/faces')).faces;
   try { styles = (await api.get('/api/data/styles')).styles || []; } catch { styles = []; }
   try { llmRequests = (await api.get('/api/data/llm_requests')).requests || []; } catch { llmRequests = []; }
+  $('llmUseOpenRouter').checked = (settings.llm || {}).provider === 'openrouter';
   llmRequests.forEach(r => { if (r.status === 'sending' || r.status === 'queued') r.status = r.result ? 'done' : 'idle'; });   // 送信途中で閉じた行
   recipes = await api.get('/api/recipes');
   $('welcome').style.display = 'none';
@@ -1430,6 +1432,7 @@ const HELP = {
     <h3>設定</h3>
     <ul>
       <li>設定タブの <code>llm</code>: <code>baseUrl</code>（既定 <code>http://127.0.0.1:8080/v1</code>）/ <code>model</code> / <code>temperature</code> / <code>maxTokens</code> / <code>timeoutSec</code> / <code>variationCount</code></li>
+      <li><b>☁ OpenRouter</b> にチェックすると送信先が <code>llm.openrouter</code>（<code>baseUrl</code> / <code>model</code>、temperature などは未指定なら <code>llm</code> 直下の値）に切り替わります。API キーは git に入らない <code>data/secrets.json</code> の <code>openrouterApiKey</code>（または環境変数 <code>OPENROUTER_API_KEY</code>）。OpenRouter 使用中は GPU を使わないので、画像生成と並行して送れます</li>
       <li>LLM への指示文は <code>data/llm/character.md</code> / <code>outfit.md</code> / <code>situation.md</code>。<code>## system</code> / <code>## create</code> / <code>## refine</code> の節に分かれ、<code>{{変数}}</code> が置換されます</li>
     </ul>`,
   variations: `<h2>variations の使われ方</h2>
@@ -1974,18 +1977,31 @@ function persistLlmRequests() {
     api.put('/api/data/llm_requests', { requests: llmRequests }).catch(e => status('llm_requests.json 保存エラー: ' + e.message));
   }, 400);
 }
+// 送信先プロバイダ ('local' | 'openrouter')。チェックボックスが正、初期値は settings.llm.provider
+const llmProvider = () => $('llmUseOpenRouter').checked ? 'openrouter' : 'local';
+$('llmUseOpenRouter').onchange = async () => {
+  const prov = llmProvider();
+  try { await updateSettingsOnDisk(s => { s.llm = { ...(s.llm || {}), provider: prov }; }); }
+  catch (e) { status('settings.json 保存エラー: ' + errText(e)); }
+  llmCheckConnection();
+};
 async function llmCheckConnection() {
   llmChecked = true;
-  $('llmConn').textContent = '確認中…'; $('llmConn').className = 'hint';
+  $('llmConn').textContent = '確認中…'; $('llmConn').className = 'hint'; $('llmConn').style.color = '';
+  const prov = llmProvider();
   try {
-    const res = await api.get('/api/llm/models');
+    const res = await api.get('/api/llm/models?provider=' + prov);
+    if (prov !== llmProvider()) return;  // 確認中に切り替えられた
     const sel = $('llmModel'), prev = sel.value;
     sel.innerHTML = `<option value="">（既定のモデル${res.model ? ': ' + escHtml(res.model) : ''}）</option>` +
       res.models.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
     if (res.models.includes(prev)) sel.value = prev;
-    $('llmConn').textContent = `接続OK（${res.baseUrl} / モデル ${res.models.length} 件）`;
+    const credit = res.limitRemaining != null ? ` / 残高 $${Number(res.limitRemaining).toFixed(2)}`
+      : res.usage != null ? ` / 使用額 $${Number(res.usage).toFixed(2)}` : '';
+    $('llmConn').textContent = `接続OK（${res.baseUrl} / モデル ${res.models.length} 件${credit}）`;
     $('llmConn').style.color = 'var(--ok)';
   } catch (e) {
+    if (prov !== llmProvider()) return;
     $('llmConn').textContent = '接続できません: ' + errText(e);
     $('llmConn').style.color = 'var(--danger)';
   }
@@ -1996,7 +2012,7 @@ function newLlmRequest(kind) {
   const charId = curChar?.id || characters[0]?.id || '';
   return {
     id: 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind, mode: 'create',
-    input: { text: '', series: '', name: '', characterId: kind === 'character' ? '' : charId, outfit: 'normal', category: '' },
+    input: { text: '', series: '', name: '', characterId: kind === 'character' ? '' : charId, outfit: 'normal', category: '', frames: 0 },
     status: 'idle', result: null, warnings: [], raw: '', model: '', error: '', registeredId: '',
   };
 }
@@ -2011,7 +2027,7 @@ document.querySelectorAll('[data-llm-add]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-llm-genall]').forEach(b => b.onclick = () => {
   const reqs = llmRequests.filter(r => r.kind === b.dataset.llmGenall && r.status === 'done' && r.result);
   if (!reqs.length) { alert('生成できる結果（受信済み・未登録）がありません'); return; }
-  const total = reqs.reduce((a, r) => a + clampInt(r.genCount, 50), 0);
+  const total = reqs.reduce((a, r) => a + llmImageCount(r), 0);
   if (!confirm(`${reqs.length} 件（計 ${total} 枚）をフリー生成キューに積みます。よろしいですか？`)) return;
   llmQueueGen(reqs);
 });
@@ -2060,9 +2076,10 @@ function llmInputHtml(req) {
       <div style="flex:0 0 220px"><label>キャラ</label><select data-in="characterId">${charOptionsHtml(i.characterId, true)}</select></div>
       <div style="flex:0 0 160px"><label>服装</label><select data-in="outfit">${optionsHtml(outfitKeysOf(i.characterId), i.outfit)}</select></div>
       <div style="flex:0 0 160px"><label>カテゴリ</label><select data-in="category"><option value="">LLMに任せる</option>${optionsHtml(categories(), i.category)}</select></div>
+      <div style="flex:0 0 110px" title="連続コマの枚数。指定すると状況に書いた動作を順番どおり、ちょうどこの件数の variations で返す（0 = LLM に任せる）"><label>コマ数 (0=任せる)</label><input type="number" data-in="frames" value="${parseInt(i.frames, 10) || 0}" min="0" max="12"></div>
     </div>
     <label>状況（自然文）</label>
-    <textarea data-in="text" rows="2" placeholder="例: 放課後の教室で窓際に座り、夕日を眺めている">${escHtml(i.text)}</textarea>`;
+    <textarea data-in="text" rows="2" placeholder="例: 放課後の教室で窓際に座り、夕日を眺めている ／ 連続コマなら「教室で 立つ → 椅子に座る → おじぎ」＋コマ数 3">${escHtml(i.text)}</textarea>`;
 }
 
 // ----- 結果欄 (すべて手で編集可。data-r = result のフィールド名)
@@ -2098,14 +2115,14 @@ function llmResultHtml(req) {
       <div><label>メモ</label><input type="text" data-r="notes" value="${escHtml(r.notes)}"></div>
     </div>
     <label>base</label><textarea data-r="base" rows="2" class="tagcomp">${escHtml(r.base)}</textarea>
-    <label>variations（1行 = 1バリエーション）</label><textarea data-r="variations" rows="${Math.max(3, (r.variations || []).length)}" class="tagcomp">${escHtml((r.variations || []).join('\n'))}</textarea>
+    <label>variations（1行 = 1コマ / 1バリエーション。🎨 画像生成は上から順に全行）${r.frames ? `　<span class="hint">指定コマ数 ${r.frames}</span>` : ''}</label><textarea data-r="variations" rows="${Math.max(3, (r.variations || []).length)}" class="tagcomp">${escHtml((r.variations || []).join('\n'))}</textarea>
     <div class="row">
       <div><label>追加ネガティブ</label><input type="text" data-r="negativeExtra" value="${escHtml(r.negativeExtra)}" class="tagcomp"></div>
       <div style="flex:0 0 150px"><label>既定の服装</label><select data-r="defaultOutfit">${optionsHtml(outfitKeysOf(req.input.characterId), r.defaultOutfit)}</select></div>
       <div style="flex:0 0 150px"><label>既定の表情</label><select data-r="defaultFace">${faceOptions(r.defaultFace, false)}</select></div>
       <div style="flex:0 0 150px"><label>既定サイズ</label><select data-r="defaultSize">${optionsHtml(Object.keys(settings.sizes), r.defaultSize)}</select></div>
     </div>
-    <label>プロンプトプレビュー（先頭の variation で合成）</label>
+    <label>プロンプトプレビュー（コマごと）</label>
     <pre class="preview" data-preview style="max-height:none;overflow:visible"></pre>`;
 }
 // 結果欄のフォーム → req.result
@@ -2133,15 +2150,21 @@ function situFromLlm(req) {
     notes: r.notes || '', negativeExtra: r.negativeExtra || '', defaultOutfit: r.defaultOutfit || 'normal',
     defaultFace: r.defaultFace || 'none', defaultSize: r.defaultSize || 'portrait_v' };
 }
-function llmSituPrompt(req) {
+// variation idx 番 (コマ) のプロンプト。variations が空なら base だけ
+function llmSituPrompt(req, idx = 0) {
   const situ = situFromLlm(req);
   const char = characters.find(c => c.id === req.input.characterId) || null;
   const faceTags = situ.defaultFace === 'none' ? '' : (faces.find(f => f.id === situ.defaultFace)?.tags || '');
-  return composePrompt(char, situ.defaultOutfit, situ, situ.variations[0] || '', faceTags, '');
+  return composePrompt(char, situ.defaultOutfit, situ, situ.variations[idx] || '', faceTags, '');
 }
+// 生成するコマの数 (variations が空でも base だけで1コマ)
+const llmFrameCount = req => req.kind === 'situation' ? Math.max(1, (req.result?.variations || []).length) : 1;
 function updateLlmPreview(el, req) {
   const pre = el.querySelector('[data-preview]');
-  if (pre && req.result) pre.textContent = llmSituPrompt(req);
+  if (!pre || !req.result) return;
+  const n = llmFrameCount(req);
+  pre.textContent = n === 1 ? llmSituPrompt(req, 0)
+    : Array.from({ length: n }, (_, k) => `#${k + 1}\n${llmSituPrompt(req, k)}`).join('\n\n');
 }
 const llmSource = req => ({ type: 'llm', requestId: req.id, request: req.kind === 'character'
   ? [req.input.series, req.input.name, req.input.text].filter(Boolean).join(' / ') : req.input.text,
@@ -2160,8 +2183,9 @@ function renderLlmRow(req) {
       <button class="primary" data-act="send" ${busy ? 'disabled' : ''}>${req.result ? '🔁 再送信' : '🤖 送信'}</button>
       ${req.kind === 'situation' ? `<label class="llm-inline" title="同じ依頼を N 回 LLM に送り、結果を N 行に並べる（2件目以降はこの下に新しい行を追加）">件数<input type="number" data-batch-n value="${req.batchN || 1}" min="1" max="20" style="width:56px"></label>
       <label class="llm-inline" title="LLM で全件作り終えてから、まとめてフリー生成キューに積む（LLM と画像生成のモデル入れ替えが1回で済む）"><input type="checkbox" data-auto-gen ${req.autoGen ? 'checked' : ''} style="width:16px;height:16px">作成後に生成</label>` : ''}
-      ${req.kind !== 'outfit' ? `${req.result ? '<button class="ghost" data-act="gen" title="この結果のプロンプトでフリー生成キューに積む（サイズは結果の既定、steps/同時生成/Hires/Spectrum はフリータブの値、seed はランダム）">🎨 画像生成</button>' : ''}
-      <label class="llm-inline" title="1結果あたりの生成枚数（seed ランダム）">×<input type="number" data-gen-count value="${req.genCount || 1}" min="1" max="50" style="width:56px">枚</label>` : ''}
+      ${req.kind !== 'outfit' ? `${req.result ? `<button class="ghost" data-act="gen" title="この結果のプロンプトでフリー生成キューに積む${req.kind === 'situation' ? '（variations を上から順に全コマ。' : '（'}サイズは結果の既定、steps/同時生成/Hires/Spectrum はフリータブの値）">🎨 画像生成</button>` : ''}
+      <label class="llm-inline" title="${req.kind === 'situation' ? '1コマ（1 variation）' : '1結果'}あたりの生成枚数">×<input type="number" data-gen-count value="${req.genCount || 1}" min="1" max="50" style="width:56px">枚</label>` : ''}
+      ${req.kind === 'situation' ? `<label class="llm-inline" title="ON: ランダムに決めた seed を全コマで共通にする（×N枚なら seed, seed+1 … を各コマで共有）。絵柄・背景がそろいやすい。seed 指定のため同時生成のまとめは効かない&#10;OFF: コマごと・1枚ごとにランダム"><input type="checkbox" data-seed-shared ${req.seedShared ? 'checked' : ''} style="width:16px;height:16px">seed 共通</label>` : ''}
       <span class="llm-state ${escHtml(req.status)}">${stateLabel}</span>
       ${req.model ? `<span class="hint">${escHtml(req.model)}</span>` : ''}
       ${req.status === 'registered' ? `<span class="hint">→ ${escHtml(LLM_KIND_LABEL[req.kind])}「${escHtml(req.registeredId)}」</span><button class="ghost" data-act="open">開く</button>` : ''}
@@ -2174,7 +2198,7 @@ function renderLlmRow(req) {
       ${warns ? `<div style="margin-top:6px">${warns}</div>` : ''}
       <div class="toolbar" style="margin:8px 0 0">
         <button class="primary" data-act="register">📝 ${escHtml(LLM_KIND_LABEL[req.kind])}として登録</button>
-        ${req.kind !== 'outfit' ? '<button class="ghost" data-act="free" title="このプロンプトをフリータブに入れて切り替える">🧪 フリーで試す</button>' : ''}
+        ${req.kind !== 'outfit' ? '<button class="ghost" data-act="free" title="このプロンプトをフリータブに入れて切り替える（シチュは先頭のコマ）">🧪 フリーで試す</button>' : ''}
         <button class="ghost" data-act="raw">📋 生の返答</button>
       </div>
       <pre class="preview" data-raw style="display:none">${escHtml(req.raw)}</pre>
@@ -2182,7 +2206,10 @@ function renderLlmRow(req) {
 
   // 入力欄
   el.querySelectorAll('[data-in]').forEach(f => f.addEventListener('change', () => {
-    req.input[f.dataset.in] = f.value;
+    if (f.dataset.in === 'frames') {
+      f.value = Math.max(0, Math.min(12, parseInt(f.value, 10) || 0));
+      req.input.frames = Number(f.value);
+    } else req.input[f.dataset.in] = f.value;
     persistLlmRequests();
     if (f.dataset.in === 'characterId' && req.kind === 'situation') {
       if (!outfitKeysOf(req.input.characterId).includes(req.input.outfit)) req.input.outfit = 'normal';
@@ -2202,18 +2229,19 @@ function renderLlmRow(req) {
   el.querySelector('[data-batch-n]')?.addEventListener('change', e => { req.batchN = clampInt(e.target.value, 20); e.target.value = req.batchN; persistLlmRequests(); });
   el.querySelector('[data-auto-gen]')?.addEventListener('change', e => { req.autoGen = e.target.checked; persistLlmRequests(); });
   el.querySelector('[data-gen-count]')?.addEventListener('change', e => { req.genCount = clampInt(e.target.value, 50); e.target.value = req.genCount; persistLlmRequests(); });
+  el.querySelector('[data-seed-shared]')?.addEventListener('change', e => { req.seedShared = e.target.checked; persistLlmRequests(); });
   el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => llmAction(b.dataset.act, req, el));
   return el;
 }
 function clampInt(v, max) { return Math.max(1, Math.min(max, parseInt(v, 10) || 1)); }
 
 // LLM の結果 → フリー生成のプロンプト / ネガティブ / サイズ (フリータブの入力欄は書き換えない)
-// キャラの結果はネガティブ・サイズを持たないのでフリータブの今の値を使う
-function llmFreePayload(req) {
+// シチュは idx 番のコマ (variation)。キャラの結果はネガティブ・サイズを持たないのでフリータブの今の値を使う
+function llmFreePayload(req, idx = 0) {
   const r = req.result;
   if (req.kind === 'situation') {
     const neg = settings.negativePresets[settings.defaultNegative] || '';
-    return { prompt: llmSituPrompt(req), negative: joinTags(neg, r.negativeExtra),
+    return { prompt: llmSituPrompt(req, idx), negative: joinTags(neg, r.negativeExtra),
       size: settings.sizes[r.defaultSize] ? r.defaultSize : $('frSize').value };
   }
   const sep = settings.useBreak ? '\nBREAK\n' : '\n';
@@ -2225,22 +2253,32 @@ function llmApplyToFree(req) {
   $('frPrompt').value = p.prompt;
   if (req.kind === 'situation') { $('frNeg').value = p.negative; $('frSize').value = p.size; }
 }
-// LLM の結果を各行の枚数 (genCount) ずつフリー生成キューへ積む。steps / 同時生成 / Hires / Spectrum はフリータブの値
+// 1行ぶんの生成枚数 (コマ数 × 枚数)
+const llmImageCount = req => llmFrameCount(req) * clampInt(req.genCount, 50);
+// LLM の結果をフリー生成キューへ積む。シチュは variations を上から順に全コマ、各コマ genCount 枚。
+// seedShared なら行ごとにランダムな seed S を1つ決めて全コマに送る (サーバーが i 枚目を S+i にするので各コマの i 枚目が同じ seed)。
+// steps / 同時生成 / Hires / Spectrum はフリータブの値
 async function llmQueueGen(reqs) {
   let queued = 0, images = 0, last = null, err = '';
+  outer:
   for (const req of reqs) {
-    const p = llmFreePayload(req);
-    if (!p.prompt.trim()) continue;
     const n = clampInt(req.genCount, 50);
-    try {
-      last = await api.post('/api/generate-free', {
-        ...p, prompt: p.prompt.trim(), count: n,
-        batchSize: parseInt($('frBatch').value, 10) || 1,
-        steps: parseInt($('frSteps').value, 10) || settings.generation.steps,
-        seed: -1, hiresFix: $('frHires').checked, spectrum: $('frSpectrum').checked,
-      });
-    } catch (e) { err = errText(e); break; }
-    queued++; images += n;
+    const seed = req.kind === 'situation' && req.seedShared ? Math.floor(Math.random() * 4294967296) : -1;
+    let any = false;
+    for (let k = 0; k < llmFrameCount(req); k++) {
+      const p = llmFreePayload(req, k);
+      if (!p.prompt.trim()) continue;
+      try {
+        last = await api.post('/api/generate-free', {
+          ...p, prompt: p.prompt.trim(), count: n,
+          batchSize: parseInt($('frBatch').value, 10) || 1,
+          steps: parseInt($('frSteps').value, 10) || settings.generation.steps,
+          seed, hiresFix: $('frHires').checked, spectrum: $('frSpectrum').checked,
+        });
+      } catch (e) { err = errText(e); break outer; }
+      images += n; any = true;
+    }
+    if (any) queued++;
   }
   if (queued) {
     $('frStatus').textContent = `キューに追加しました（待機 ${last.queued} 件 / 合計 ${last.total} 枚）`;
@@ -2262,6 +2300,8 @@ async function llmAction(act, req, el) {
   if (act === 'gen') {
     collectLlmResult(el, req);
     req.genCount = clampInt(el.querySelector('[data-gen-count]').value, 50); persistLlmRequests();
+    const total = llmImageCount(req);
+    if (total > 10 && !confirm(`${llmFrameCount(req)} コマ × ${clampInt(req.genCount, 50)} 枚 = 計 ${total} 枚をフリー生成キューに積みます。よろしいですか？`)) return;
     return llmQueueGen([req]);
   }
   if (act === 'free') {
@@ -2289,7 +2329,7 @@ async function sendLlmRequest(req) {
   let anchor = document.querySelector(`.llm-row[data-req="${req.id}"]`);
   for (let k = 1; k < n; k++) {
     const x = Object.assign(newLlmRequest(req.kind), {
-      input: { ...req.input }, genCount: req.genCount || 1, autoGen: !!req.autoGen, batchN: 1, status: 'queued' });
+      input: { ...req.input }, genCount: req.genCount || 1, autoGen: !!req.autoGen, seedShared: !!req.seedShared, batchN: 1, status: 'queued' });
     llmRequests.splice(llmRequests.indexOf(batch[batch.length - 1]) + 1, 0, x);
     batch.push(x);
     if (anchor) { const xel = renderLlmRow(x); anchor.after(xel); anchor = xel; }
@@ -2308,7 +2348,7 @@ async function llmFetchInto(req) {
   req.status = 'sending'; req.error = '';
   rerenderLlmRow(req);
   try {
-    const res = await api.post('/api/llm/generate', { kind: req.kind, mode: req.mode || 'create', input: req.input, model: $('llmModel').value || undefined });
+    const res = await api.post('/api/llm/generate', { kind: req.kind, mode: req.mode || 'create', input: req.input, provider: llmProvider(), model: $('llmModel').value || undefined });
     Object.assign(req, { result: res.draft, warnings: res.warnings || [], raw: res.raw || '', model: res.model || '', status: 'done', registeredId: '' });
     if (req.kind === 'situation') uniqLlmSituId(req);
   } catch (e) {

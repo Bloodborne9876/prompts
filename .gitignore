@@ -11,3 +11,6 @@ __pycache__/
 
 # SituationEditor: 生成物は常にコミットしない (CLAUDE.md)
 SituationEditor/output/
+
+# API キー (git に入れない)
+SituationEditor/data/secrets.json
