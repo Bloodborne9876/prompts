@@ -42,11 +42,14 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 - テンプレートでは括弧をエスケープさせない (`\(` は JSON の不正エスケープになる)。`name (series)` のエスケープは正規化側で付ける
 - 正規化: タグは `_`→空白・小文字化・`name (series)` の括弧エスケープ・重複除去。`LLM_BLOCKED_WORDS` に当たるタグは除外して warning (level `blocked`)、タグ辞書に無いものは削除せず warning (`unknown`)。id は slug 化して既存と重ならないようにする
 - テンプレート (`data/llm/*.md`) は system 節の末尾に `LLM_FIXED_RULES` が必ず付く
+- 画面構成: 上 = 作る種類 (`llmKind`) の切替、左 = その種類の依頼一覧 (`renderLlmList`、新しい順 = `llm_requests.json` の先頭が最新、登録済みは既定で隠す)、右 = 選択中の依頼 (`renderLlmDetail`) を「① 依頼する (ルール・指示の呼び出し・入力・作成/案の数) → ② 結果を直す → ③ 使う (登録・画像生成の枚数/seed共通/自動生成・フリーで試す)」の順に並べる。LLM 側の設定は ①、画像生成の設定は ③ にだけ置く。ルール・登録した指示・送信履歴・接続先は「⚙ ルール・指示・接続」の別画面 (`toggleLlmSettings`)。依頼の状態が変わったら `llmRefresh(req)` (一覧を更新し、表示中なら右側も描き直す)
+- ルール (= 登録システムプロンプト。画面上の呼び名は「ルール」): `data/llm_prompts.json` の `systems [{id, kind, name, text}]` (GUI が書く)。① の「📜 ルール」で選ぶと GUI が本文ごと `system: {id, name, text}` で送り、サーバーはテンプレートの `## system` の代わりに使う (`{{変数}}` 置換と `LLM_FIXED_RULES` 付加は同じ)。空・未選択なら標準 (テンプレート)。「⚙」画面の「新規」は `GET /api/llm/template/{kind}` の system 節を下敷きにする
+- 指示の登録/履歴: 「指示」= 入力のうち `LLM_KINDS[kind]["instr"]` の欄 (editor.html の `LLM_INSTR_FIELDS` と同じにする。キャラ・服装の選択は含めない)。`llm_prompts.json` の `instructions` に名前付きで登録でき、送信時にサーバーが `llm_record_history()` で `data/llm_history.json` の先頭に追記する (同じ種類・同じ指示は最新1件に集約、最大 `LLM_HISTORY_MAX` 件)。① の「📚 前の指示を呼び出す」で入力欄に読み込む
 - 登録 (data/*.json への追加) は GUI 側。結果欄はすべて手で編集でき、シチュのプレビューは `composePrompt()` を使う
-- 画像生成: 依頼行の「🎨 画像生成 ×N枚」で結果のプロンプトを `/api/generate-free` に積む (`llmQueueGen()`。サイズは結果の既定、steps/同時生成/Hires/Spectrum はフリータブの値。フリータブの入力欄は書き換えない)。シチュは variations を上から順に全コマ積む (各コマ N 枚)。「seed 共通」ON なら行ごとにランダムな seed S を全コマに送り、各コマの i 枚目が S+i でそろう (seed 指定なので同時生成のまとめは効かない)。OFF ならランダム
+- 画像生成: ③ の「🎨 画像を生成 ×N枚」で結果のプロンプトを `/api/generate-free` に積む (`llmQueueGen()`。サイズは結果の既定、steps/同時生成/Hires/Spectrum はフリータブの値。フリータブの入力欄は書き換えない)。シチュは variations を上から順に全コマ積む (各コマ N 枚)。「seed 共通」ON なら行ごとにランダムな seed S を全コマに送り、各コマの i 枚目が S+i でそろう (seed 指定なので同時生成のまとめは効かない)。OFF ならランダム
 - シチュの「コマ数」(`input.frames`、0〜12、0 = 任せる): 指定すると1回の LLM 呼び出しで、状況に書いた動作 (例「立つ → 座る → おじぎ」) を順番どおり、ちょうど N 件の variations で返させる (`_situation_vars()` がテンプレ変数 `{{frames}}` / `{{variationRule}}` を切り替える)。コマ指定時は variations の重複除去をせず、件数が違えば warning を出す (切り詰めない)。結果の `frames` は表示用で、登録時には保存しない
 - GPU の排他 (`server.py` の `GpuGate` / `GPU_GATE`): LLM と画像生成を同じ GPU で同時に走らせると VRAM が溢れて両方とも桁違いに遅くなる (Strata 90 tok/s → 10 tok/s 台、画像もほぼ停止) ため、`/api/llm/generate` は実行中の画像ジョブ (1枚/1バッチ) の終了を待ってから Strata に投げ、`run_generation()` は LLM の実行中・開始待ちの間と終了後 `LLM_GRACE_SEC` (5秒、件数 N の連続送信の合間に割り込ませないため) は次のジョブを始めない。待機中は進捗の current に「LLM の応答待ち」と出る
-- シチュの「件数」N: 同じ依頼を N 回順に LLM へ送り、2件目以降は直下に新しい行 (status `queued`) を作る。「作成後に生成」なら全件作り終えてからまとめてキューに積む (LLM と画像生成を交互にするとモデル載せ替えが毎回起きるため)。未登録下書き同士の id 重複は `uniqLlmSituId()` で `_2` などを付けて避ける。見出しの「🎨 未登録の結果をまとめて生成」は status `done` の行を一括投入
+- シチュの「案の数」N (`req.batchN`): 同じ依頼を N 回順に LLM へ送り、2案目以降は一覧の直下に新しい依頼 (status `queued`) を作る。③ の「作成したら自動で生成」(`req.autoGen`) なら全案作り終えてからまとめてキューに積む (LLM と画像生成を交互にするとモデル載せ替えが毎回起きるため)。未登録下書き同士の id 重複は `uniqLlmSituId()` で `_2` などを付けて避ける。一覧下の「🎨 未登録の結果をまとめて生成」は status `done` の依頼を一括投入
 
 ## 技術スタック
 
@@ -65,7 +68,9 @@ data/
   settings.json        API URL / サイズプリセット / 生成パラメータ / ポート
   characters.json      キャラ定義 (base + 服装パターン outfits + 服装メモ outfitNotes + LLM に渡す説明 description + 任意の source)
   situations.json      シチュエーションライブラリ (category で分類、tags[] でタグ絞り込み可、LLM 由来は source 付き)
-  llm_requests.json    LLM作成タブの依頼行 (kind / input / status / result / warnings)
+  llm_requests.json    LLM作成タブの依頼行 (kind / input / systemId / status / result / warnings)
+  llm_prompts.json     LLM作成タブで登録したシステムプロンプト (systems) と指示 (instructions)
+  llm_history.json     LLM作成タブの送信履歴 (サーバーが追記)
   llm/*.md             LLM への指示文テンプレート (character / outfit / situation。"## system" / "## create" / "## refine" 節)
   faces.json           表情プリセット (ワイルドカード記法 `__face/xxx__` や `2-5$${a,b,c}` も可)
   styles.json           フリータブ用のスタイル (よく使うポジ+ネガのプリセット) 保存先
@@ -76,7 +81,7 @@ scripts/               CLI版生成・取り込み・検証・PNGプロンプト
 library/               situations.json の可読エクスポート (自動生成)
 ```
 
-`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles, llm_requests}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
+`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles, llm_requests, llm_prompts, llm_history}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
 settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組みを返す (`read_data()`)。サーバー内でも data を読むときは `read_data()` を使う。
 
 ## GUI タブ構成 (editor.html)
@@ -85,7 +90,7 @@ settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組み
 - **シチュエーション** — シチュエーションライブラリの編集。名前/id/タグ検索 + タグ絞り込みセレクトあり。一覧はカテゴリ (`settings.situationCategories` の順、末尾が受け皿) でグループ分け。旧データの `phase` は読み込み時に category として扱い、保存時に category へ移す
 - **表情** — faces.json の編集
 - **キャラ** — characters.json の編集 (base + 服装パターン + 説明)
-- **🤖 LLM作成** — 自然文の依頼をローカルLLMに送り、返った下書きを編集して登録する (下記「ローカルLLM」)
+- **🤖 LLM作成** — 自然文の依頼をローカルLLMに送り、返った下書きを編集して登録する。左に依頼一覧、右に ① 依頼 → ② 結果 → ③ 使う (下記「ローカルLLM」)
 - **フリー** — レシピを使わずプロンプト直打ちで生成する WebUI 的モード。ネガティブプリセットの上書き/新規保存/既定化/削除 (`updateSettingsOnDisk()` でディスクの最新 settings に適用して保存)、スタイル(よく使う)プリセットの保存/適用、「📝 シチュエーション化」(直接プロンプトをシチュエーションとして登録。2回目以降は前回との差分タグのみ自動採用) に対応
 - **ギャラリー** — output/ 配下の生成画像を folder/日付/ファイル名で絞り込み表示、選択削除、PNG infotext 表示
 - **設定** — settings.json の直接編集 (品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ)

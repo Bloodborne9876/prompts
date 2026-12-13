@@ -35,7 +35,7 @@ RECIPES_DIR = ROOT / "recipes"
 OUTPUT_DIR = ROOT / "output"
 TAGS_DIR = Path(r"C:\sd-webui-forge-neo\extensions\a1111-sd-webui-tagcomplete\tags")
 
-DATA_FILES = {"settings", "characters", "situations", "faces", "styles", "llm_requests"}
+DATA_FILES = {"settings", "characters", "situations", "faces", "styles", "llm_requests", "llm_prompts", "llm_history"}
 # ファイルが無いときに返す空の骨組み (データを消した直後でも GUI が起動できるように)
 DATA_DEFAULTS = {
     "characters": {"characters": []},
@@ -43,6 +43,8 @@ DATA_DEFAULTS = {
     "faces": {"faces": []},
     "styles": {"styles": []},
     "llm_requests": {"requests": []},
+    "llm_prompts": {"systems": [], "instructions": []},   # LLM作成タブ: 登録したシステムプロンプト / 指示 (GUI が書く)
+    "llm_history": {"history": []},                       # LLM作成タブ: 送信した指示の履歴 (サーバーが追記)
 }
 BAD_NAME = re.compile(r'[\\/:*?"<>|]|^\.|^$')
 
@@ -1597,6 +1599,20 @@ def llm_load_template(settings: dict, kind: str) -> dict:
     return {k: "\n".join(v).strip() for k, v in sections.items()}
 
 
+def llm_template_help(settings: dict, kind: str) -> str:
+    """テンプレート先頭の "# ..." コメント行 (使える変数の説明) を返す"""
+    d = DATA_DIR / ((settings.get("llm") or {}).get("promptDir") or "llm")
+    path = d / f"{kind}.md"
+    out = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            if line.startswith("## "):
+                break
+            if line.startswith("#"):
+                out.append(line.lstrip("#").strip())
+    return "\n".join(out)
+
+
 def llm_render(template: str, vars: dict) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda m: str(vars.get(m.group(1), "")), template)
 
@@ -1879,11 +1895,45 @@ def _situation_normalize(obj, inp, ctx, settings, warnings):
     }
 
 
+# instr = 「指示」として履歴・登録に残す入力欄 (キャラ・服装の選択は含めない)。editor.html の LLM_INSTR_FIELDS と同じにする
 LLM_KINDS = {
-    "character": {"schema": _character_schema, "vars": _character_vars, "normalize": _character_normalize},
-    "outfit": {"schema": _outfit_schema, "vars": _outfit_vars, "normalize": _outfit_normalize},
-    "situation": {"schema": _situation_schema, "vars": _situation_vars, "normalize": _situation_normalize},
+    "character": {"schema": _character_schema, "vars": _character_vars, "normalize": _character_normalize,
+                  "instr": ("series", "name", "text")},
+    "outfit": {"schema": _outfit_schema, "vars": _outfit_vars, "normalize": _outfit_normalize,
+               "instr": ("text",)},
+    "situation": {"schema": _situation_schema, "vars": _situation_vars, "normalize": _situation_normalize,
+                  "instr": ("text", "frames", "category")},
 }
+
+LLM_HISTORY_MAX = 300   # 送信履歴の上限 (全種類合計。古いものから捨てる)
+_LLM_HISTORY_LOCK = threading.Lock()
+
+
+def llm_record_history(kind: str, mode: str, inp: dict, system: dict, provider: str, model: str):
+    """送信した指示を data/llm_history.json の先頭に追記する。同じ種類・同じ指示の古い履歴は消す (最新の1件だけ残す)"""
+    instr = {k: inp.get(k) for k in LLM_KINDS[kind]["instr"]}
+    if not any(str(v or "").strip() for v in instr.values()):
+        return
+    entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, "mode": mode, "input": instr,
+             "characterId": inp.get("characterId") or "", "outfit": inp.get("outfit") or "",
+             "systemId": system.get("id") or "", "systemName": system.get("name") or "",
+             "provider": provider, "model": model or ""}
+    with _LLM_HISTORY_LOCK:
+        try:
+            hist = read_data("llm_history").get("history") or []
+        except (OSError, ValueError):
+            hist = []
+        hist = [h for h in hist if not (h.get("kind") == kind and h.get("input") == instr)]
+        write_json(DATA_DIR / "llm_history.json", {"history": ([entry] + hist)[:LLM_HISTORY_MAX]})
+
+
+@app.get("/api/llm/template/{kind}")
+def api_llm_template(kind: str):
+    """data/llm/<kind>.md の節と変数の説明 (システムプロンプトを登録するときの下敷き)"""
+    if kind not in LLM_KINDS:
+        raise HTTPException(400, f"不明な kind: {kind}")
+    settings = load_settings()
+    return {"sections": llm_load_template(settings, kind), "help": llm_template_help(settings, kind)}
 
 
 @app.get("/api/llm/models")
@@ -1922,10 +1972,17 @@ def api_llm_generate(body: dict = Body(...)):
     if mode not in tmpl or "system" not in tmpl:
         raise HTTPException(400, f"{kind}.md に「## system」と「## {mode}」の節が必要です")
     vars = spec["vars"](inp, body.get("existing"), ctx, settings)
+    # 登録したシステムプロンプト (GUI が本文ごと送る)。空ならテンプレートの "## system"
+    system = body.get("system") if isinstance(body.get("system"), dict) else {}
+    system_text = str(system.get("text") or "").strip() or tmpl["system"]
     messages = [
-        {"role": "system", "content": llm_render(tmpl["system"], vars) + "\n\n" + LLM_FIXED_RULES},
+        {"role": "system", "content": llm_render(system_text, vars) + "\n\n" + LLM_FIXED_RULES},
         {"role": "user", "content": llm_render(tmpl[mode], vars)},
     ]
+    try:
+        llm_record_history(kind, mode, inp, system, cfg.get("provider", ""), cfg.get("model", ""))
+    except OSError as e:
+        print(f"[llm] 履歴を保存できません: {e}", flush=True)
     try:
         client = LlmClient(cfg)
         schema = spec["schema"](ctx, settings)
