@@ -1127,8 +1127,9 @@ def _read_png_meta(p: Path) -> tuple:
     return pos, "Hires upscale:" in params
 
 
-def normalize_tag(raw: str) -> str:
-    """`(spread pussy:1.2)` `spread_pussy` `[a|b]` の表記ゆれを吸収して素のタグ名にする"""
+def gallery_tag(raw: str) -> str:
+    """`(spread pussy:1.2)` `spread_pussy` `[a|b]` の表記ゆれを吸収して素のタグ名にする (ギャラリー索引用)。
+    LLM 作成の正規化 (重み・括弧を残し name (series) をエスケープ) は normalize_tag() で別物"""
     t = raw.strip()
     if not t or t.startswith("<"):        # <lora:foo:0.8> はタグではない
         return ""
@@ -1141,7 +1142,7 @@ def extract_tags(prompt: str) -> list:
     """プロンプト文字列 -> 正規化済みタグ配列（重複は落とし、出現順は保つ）"""
     out, seen = [], set()
     for part in re.split(r"[,\n]+|\bBREAK\b", prompt):
-        t = normalize_tag(part)
+        t = gallery_tag(part)
         if t and t not in seen:
             seen.add(t)
             out.append(t)
