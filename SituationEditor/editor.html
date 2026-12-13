@@ -3539,7 +3539,7 @@ function parseGalTagQuery(q) {
 }
 
 // entry.tags を結合したテキストの中に term（正規化済み）が単語境界つきで含まれるか
-// サーバー側 normalize_tag / has_tag と同じ仕様（コード側にも明記の通り揃える）
+// サーバー側 gallery_tag (extract_tags) と同じ仕様（コード側にも明記の通り揃える）
 function galHasTag(tagsJoined, term) {
   term = normTag(term);
   if (!term) return false;
