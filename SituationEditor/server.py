@@ -103,6 +103,7 @@ def join_tags(*parts):
 
 # ---------------------------------------------------------------- タグ辞書
 TAGS = []  # [(name, count, aliases(list), jp(str))] count降順
+TAG_CATEGORY = {}  # name → Danbooru のカテゴリ (0 一般 / 1 絵師 / 3 作品 / 4 キャラ / 5 メタ)。候補探し用
 
 
 def load_tags():
@@ -126,6 +127,8 @@ def load_tags():
             for row in csv.reader(f):
                 if len(row) >= 3 and row[2].isdigit():
                     aliases = [a for a in row[3].split(",") if a] if len(row) >= 4 and row[3] else []
+                    if row[1].isdigit():
+                        TAG_CATEGORY[row[0]] = int(row[1])
                     entries.append((row[0], int(row[2]), aliases, jp_map.get(row[0], "")))
     entries.sort(key=lambda e: -e[1])
     return entries
@@ -161,6 +164,14 @@ def api_tags(q: str = "", limit: int = 10):
             break
     hits = (jp_hits if is_jp else pref + sub + alias)[:limit]
     return [{"tag": t, "count": c, "jp": j} for t, c, j in hits]
+
+
+@app.post("/api/tags/suggest")
+def api_tags_suggest(body: dict = Body(...)):
+    """辞書に無いタグに近い辞書タグを返す {tags: [...], limit} → {タグ: [{tag, count, jp}]} (LLM作成タブの ⚠ 用)"""
+    limit = max(1, min(int(body.get("limit") or 6), 20))
+    tags = [str(t) for t in (body.get("tags") or []) if str(t).strip()][:50]
+    return {t: suggest_tags(t, limit) for t in tags}
 
 
 # ---------------------------------------------------------------- ファイルIO API
@@ -1660,6 +1671,88 @@ def tag_index():
         _TAG_INDEX["names"] = {name for name, _c, _a, _j in TAGS}
         _TAG_INDEX["aliases"] = {a: name for name, _c, aliases, _j in TAGS for a in aliases}
     return _TAG_INDEX
+
+
+# --- 辞書に無いタグの候補探し (/api/tags/suggest)
+# LLM が作ったタグっぽい英語 (例: holding umbrella over head) に対し、
+# 綴りの近い辞書タグ (twin tail → twintails) と、単語の重なりが多く余計な単語が少ない辞書タグ (holding umbrella) を返す。
+# 単語は正式名だけでなく別名でも見る (flushed face → blush の別名 flushed)。
+# 絵師 (カテゴリ 1)・メタ (5) は候補にしない。同点なら一般タグ (0) を先、次に使用数の多い順
+_SUGGEST_STOP = {"a", "an", "the", "of", "on", "in", "with", "at", "to", "and", "or", "her", "his", "its",
+                 "their", "own", "from", "for", "by", "is", "while", "into", "over", "under"}
+_SUGGEST_SKIP_CAT = {1, 5}
+_TAG_WORDS = {"n": -1}
+
+
+def _suggest_word(w: str) -> str:
+    # 複数形の s だけそろえる (flowers ↔ flower)。両側に同じ処理をするので glasses → glasse でも一致する
+    return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+
+
+def _suggest_words(key: str) -> set:
+    return {_suggest_word(w) for w in re.split(r"[_\s\-()]+", key.lower()) if w}
+
+
+def _tag_words_index():
+    """正式名・別名ごとの単語集合 (variants) と 単語 → variant の索引を作る (辞書が変わったら作り直す)"""
+    if _TAG_WORDS["n"] != len(TAGS):
+        variants, index, by_head = [], {}, {}
+        for i, (name, _c, aliases, _j) in enumerate(TAGS):
+            if TAG_CATEGORY.get(name, 0) in _SUGGEST_SKIP_CAT:
+                continue
+            by_head.setdefault(name[:1], []).append(name)
+            for v in [name] + aliases:
+                vid = len(variants)
+                ws = _suggest_words(v)
+                variants.append((i, ws))
+                for w in ws - _SUGGEST_STOP:
+                    index.setdefault(w, []).append(vid)
+        _TAG_WORDS.update(n=len(TAGS), variants=variants, index=index, by_head=by_head,
+                          pos={name: i for i, (name, _c, _a, _j) in enumerate(TAGS)})
+    return _TAG_WORDS
+
+
+def suggest_tags(tag: str, limit: int = 6) -> list:
+    if not TAGS:
+        return []
+    import difflib
+    tw = _tag_words_index()
+    key = tag_dict_key(tag)
+    qset = _suggest_words(key)
+    content = qset - _SUGGEST_STOP or qset
+    # 単語の重なり。辞書に無い単語は、その頭に当たる辞書の単語で半分だけ数える (daytime → day)
+    weight = {}
+    for w in content:
+        if w in tw["index"]:
+            weight[w] = 1.0
+        elif len(w) >= 4:
+            for x in tw["index"]:
+                if len(x) >= 3 and w.startswith(x):
+                    weight[x] = max(weight.get(x, 0), 0.5)
+    hit = {}
+    for w, wt in weight.items():
+        for vid in tw["index"][w]:
+            hit[vid] = hit.get(vid, 0) + wt
+    # variant ごとに 重なり - 余計な単語数、タグはその最大
+    score = {}
+    for vid, ov in hit.items():
+        i, ws = tw["variants"][vid]
+        sc = ov - len(ws - qset - _SUGGEST_STOP - set(weight))
+        if sc > score.get(i, -99):
+            score[i] = sc
+    ranked = sorted(score, key=lambda i: (-score[i], TAG_CATEGORY.get(TAGS[i][0], 0) != 0, -TAGS[i][1]))
+    # 綴りの近いもの (打ち間違い・空白やハイフンの違い) を先に
+    close = [tw["pos"][n] for n in difflib.get_close_matches(key, tw["by_head"].get(key[:1], []), n=3, cutoff=0.85)]
+    out, seen = [], {key}
+    for i in close + ranked:
+        if len(out) >= limit:
+            break
+        name, c, _a, j = TAGS[i]
+        if name in seen:
+            continue
+        seen.add(name)
+        out.append({"tag": normalize_tag(name), "count": c, "jp": j})
+    return out
 
 
 def is_blocked_tag(tag: str) -> bool:

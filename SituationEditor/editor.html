@@ -102,6 +102,16 @@
   .llm-warn.unknown { color: var(--warn); }
   .llm-warn.info { color: var(--fg-dim); }
   .llm-outfit-row { display: flex; gap: 6px; margin-bottom: 4px; }
+  .llm-unknown { margin: 8px 0; padding: 6px 10px; border: 1px solid var(--warn); border-radius: 6px; }
+  .llm-unk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 0; border-top: 1px dashed var(--border); }
+  .llm-unk-tag { font-family: Consolas, monospace; color: var(--warn); font-weight: bold; }
+  .llm-unk-cands { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+  button.llm-cand { background: var(--bg3); color: var(--fg); border: 1px solid var(--accent2); border-radius: 12px; padding: 2px 10px; font-size: 12px; cursor: pointer; font-family: Consolas, monospace; }
+  button.llm-cand:hover { border-color: var(--accent); }
+  button.llm-cand small { margin-left: 4px; color: var(--fg-dim); font-family: "Yu Gothic UI", sans-serif; }
+  .llm-unk-tools { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
+  .llm-unk-tools input { width: 170px; padding: 3px 6px; font-size: 12px; }
+  .llm-unk-tools button { font-size: 12px; padding: 2px 8px; }
   .llm-inline { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
   .lp-item { display: flex; gap: 6px; align-items: start; margin-bottom: 4px; }
   .lp-item .lp-meta { flex: 0 0 auto; font-size: 12px; color: var(--fg-dim); white-space: nowrap; padding-top: 4px; }
@@ -1485,7 +1495,7 @@ const HELP = {
       <li><b>右</b>: 選んだ依頼を上から順に進める
         <ol>
           <li><b>① 依頼する</b>: ルール・キャラ・服装・状況などを入れて <b>🤖 LLM で作成</b>。シチュは「案の数」で同じ依頼から複数案を作れる（2案目以降は一覧に並ぶ）。<b>📚 前の指示を呼び出す</b>で登録した指示・送信履歴を読み込める</li>
-          <li><b>② 結果を直す</b>: 返ってきた下書きはすべて手で直せる。⛔ = 除外したタグ / ⚠ = タグ辞書に無いタグ / ℹ = 別名の置き換えなど（件数をクリックで一覧）</li>
+          <li><b>② 結果を直す</b>: 返ってきた下書きはすべて手で直せる。⚠ = タグ辞書（tagcomplete の danbooru.csv）に無いタグ。モデルに効かないことが多いので、近い候補を押して差し替える／「辞書で探す」で打って差し替える／✕ で消す／固有名など意図したものは「このまま」。⛔ = 除外したタグ / ℹ = 別名の置き換えなど（件数をクリックで一覧）</li>
           <li><b>③ 使う</b>: <b>📝 登録</b>で characters.json / situations.json に追加。<b>🎨 画像を生成</b>でフリー生成キューへ（シチュは variations を上から全コマ、×枚はコマごと）。「作成したら自動で生成」で ① の作成後にそのまま積む。<b>🧪 フリーで試す</b>でフリータブに入れる</li>
         </ol>
       </li>
@@ -2475,6 +2485,103 @@ function collectLlmResult(el, req) {
     r.outfits = outfits; r.outfitNotes = notes;
   }
 }
+// ----- ⚠ 辞書に無いタグの対処: 候補で差し替え / 辞書で探して差し替え / 消す / このまま (警告だけ消す)
+// 書き換えは結果のタグ欄 (キャラ: base・服装、服装: tags、シチュ: base・variations) の同じタグ全部に効く
+const llmSuggestCache = new Map();   // タグ → 近い辞書タグ [{tag, count, jp}] (/api/tags/suggest。辞書は起動中変わらない)
+function llmTagSlots(req) {
+  const r = req.result, slots = [];
+  if (!r) return slots;
+  const add = (label, get, set) => slots.push({ label, get, set });
+  if (req.kind === 'outfit') add('タグ', () => r.tags, v => { r.tags = v; });
+  else add('base', () => r.base, v => { r.base = v; });
+  if (req.kind === 'situation') (r.variations || []).forEach((_, i) => add(`コマ${i + 1}`, () => r.variations[i], v => { r.variations[i] = v; }));
+  if (req.kind === 'character') Object.keys(r.outfits || {}).forEach(k => add(`服装 ${k}`, () => r.outfits[k], v => { r.outfits[k] = v; }));
+  return slots;
+}
+// まだ結果に残っている「辞書に無い」タグ (タグごとに1件。fields = 今そのタグがある欄)
+function llmUnknownTags(req) {
+  const tags = [...new Set((req.warnings || []).filter(w => w.level === 'unknown' && w.tag).map(w => w.tag))];
+  const slots = llmTagSlots(req);
+  return tags.map(tag => ({ tag, fields: slots.filter(s => splitTags(s.get()).includes(tag)).map(s => s.label) }))
+    .filter(u => u.fields.length);
+}
+// tag を repl (タグの配列。空 = 消す) に差し替える。重なったタグは1つにし、空になったコマは消す
+function llmReplaceTag(req, tag, repl) {
+  for (const s of llmTagSlots(req)) {
+    const toks = splitTags(s.get());
+    if (!toks.includes(tag)) continue;
+    const out = [];
+    for (const t of toks) for (const x of (t === tag ? repl : [t])) if (!out.includes(x)) out.push(x);
+    s.set(out.join(', '));
+  }
+  if (req.kind === 'situation') req.result.variations = (req.result.variations || []).filter(v => v.trim());
+}
+// repl = null なら「このまま」(タグは残して警告だけ消す)
+function llmResolveUnknown(req, el, tag, repl) {
+  // 描き直しで消える入力欄にフォーカスがあると、Chrome が消す途中で change を出し、
+  // 結果欄のハンドラが古い画面の値で result を上書きする。先にフォーカスを外して change を済ませておく
+  if (el.contains(document.activeElement)) document.activeElement.blur();
+  collectLlmResult(el, req);
+  if (repl) llmReplaceTag(req, tag, repl);
+  req.warnings = (req.warnings || []).filter(w => !(w.level === 'unknown' && w.tag === tag));
+  persistLlmRequests();
+  const sc = el.scrollTop;
+  renderLlmDetail();
+  el.scrollTop = sc;
+  renderLlmList();
+}
+const llmCandsHtml = cands => !cands ? '<span class="hint">候補を取得できませんでした</span>'
+  : !cands.length ? '<span class="hint">近い候補なし</span>'
+  : cands.map((c, j) => `<button class="llm-cand" data-cand="${j}" title="このタグに差し替え（${escHtml([c.jp, `${Number(c.count).toLocaleString()} 件`].filter(Boolean).join(' · '))}）">${escHtml(c.tag)}${c.jp ? `<small>${escHtml(llmShort(c.jp, 10))}</small>` : ''}</button>`).join('');
+function llmUnknownHtml(req) {
+  const list = llmUnknownTags(req);
+  if (!list.length) return '';
+  return `<div class="llm-unknown">
+    <div class="llm-warn unknown"><b>⚠ 辞書に無いタグ ${list.length}件</b>　<span class="hint">モデルに効かないことが多い。候補を押すと差し替え（同じタグは全部の欄で）／合う候補が無ければ「辞書で探す」に打って ↪（カンマ区切りで複数可）／要らなければ ✕ 消す／固有名など意図して使うなら「このまま」</span></div>
+    ${list.map((u, i) => `<div class="llm-unk-row" data-unk="${i}">
+      <span class="llm-unk-tag">${escHtml(u.tag)}</span><span class="hint">${escHtml(u.fields.join(' / '))}</span>
+      <span class="llm-unk-cands" data-unk-cands>${llmSuggestCache.has(u.tag) ? llmCandsHtml(llmSuggestCache.get(u.tag)) : '<span class="hint">候補を探しています…</span>'}</span>
+      <span class="llm-unk-tools">
+        <input type="text" class="tagcomp" data-unk-input placeholder="辞書で探す…" title="タグを打つと辞書の候補が出る。Enter / ↪ で差し替え">
+        <button class="ghost" data-unk-apply title="入力したタグに差し替え">↪</button>
+        <button class="danger" data-unk-del title="このタグを結果から消す">✕ 消す</button>
+        <button class="ghost" data-unk-keep title="タグは残して警告だけ消す">このまま</button>
+      </span>
+    </div>`).join('')}</div>`;
+}
+function llmBindUnknown(el, req) {
+  const box = el.querySelector('.llm-unknown');
+  if (!box) return;
+  const list = llmUnknownTags(req);
+  const bindCands = (row, u) => row.querySelectorAll('[data-cand]').forEach(b => b.onclick = () =>
+    llmResolveUnknown(req, el, u.tag, [llmSuggestCache.get(u.tag)[+b.dataset.cand].tag]));
+  box.querySelectorAll('[data-unk]').forEach(row => {
+    const u = list[+row.dataset.unk];
+    bindCands(row, u);
+    const inp = row.querySelector('[data-unk-input]');
+    inp.addEventListener('change', e => e.stopPropagation());   // 結果欄の編集扱いにしない
+    const apply = () => { const v = splitTags(inp.value); if (v.length) llmResolveUnknown(req, el, u.tag, v); else inp.focus(); };
+    row.querySelector('[data-unk-apply]').onclick = apply;
+    // タグ補完の候補が出ている間の Enter は補完側が使う (defaultPrevented)
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); apply(); } });
+    row.querySelector('[data-unk-del]').onclick = () => llmResolveUnknown(req, el, u.tag, []);
+    row.querySelector('[data-unk-keep]').onclick = () => llmResolveUnknown(req, el, u.tag, null);
+  });
+  const missing = list.map(u => u.tag).filter(t => !llmSuggestCache.has(t));
+  if (!missing.length) return;
+  api.post('/api/tags/suggest', { tags: missing, limit: 6 })
+    .then(res => missing.forEach(t => llmSuggestCache.set(t, res[t] || [])))
+    .catch(() => {})
+    .then(() => {
+      if (!box.isConnected) return;
+      box.querySelectorAll('[data-unk]').forEach(row => {
+        const u = list[+row.dataset.unk];
+        if (!missing.includes(u.tag)) return;
+        row.querySelector('[data-unk-cands]').innerHTML = llmCandsHtml(llmSuggestCache.get(u.tag) || null);
+        bindCands(row, u);
+      });
+    });
+}
 function situFromLlm(req) {
   const r = req.result;
   return { id: r.id, name: r.name, category: r.category, tags: r.tags || [], base: r.base, variations: r.variations || [],
@@ -2516,11 +2623,11 @@ function renderLlmDetail() {
   const kind = req.kind, label = LLM_KIND_LABEL[kind];
   const busy = req.status === 'sending' || req.status === 'queued';
   const canGen = kind !== 'outfit';
-  // 警告は件数だけ見せて中身は折りたたむ (⛔ 除外 / ⚠ 辞書に無い / ℹ 置き換えなど)
-  const wl = req.warnings || [];
+  // ⚠ 辞書に無いタグは対処ボタン付きで常に見せる (llmUnknownHtml)。⛔ 除外 / ℹ 置き換えなどは件数だけ見せて折りたたむ
+  const wl = (req.warnings || []).filter(w => w.level !== 'unknown');
   const wcount = (lv, icon, text) => { const n = wl.filter(w => w.level === lv).length; return n ? `<span class="llm-warn ${lv}">${icon} ${text} ${n}件</span>` : ''; };
-  const warns = wl.length ? `<details class="llm-more"><summary>${[wcount('blocked', '⛔', '除外したタグ'), wcount('unknown', '⚠', '辞書に無いタグ'), wcount('info', 'ℹ', '置き換えなど')].filter(Boolean).join('　')}</summary>
-    ${wl.map(w => `<div class="llm-warn ${escHtml(w.level)}">${w.level === 'blocked' ? '⛔' : w.level === 'unknown' ? '⚠' : 'ℹ'} ${escHtml(w.text)}</div>`).join('')}</details>` : '';
+  const warns = wl.length ? `<details class="llm-more"><summary>${[wcount('blocked', '⛔', '除外したタグ'), wcount('info', 'ℹ', '置き換えなど')].filter(Boolean).join('　')}</summary>
+    ${wl.map(w => `<div class="llm-warn ${escHtml(w.level)}">${w.level === 'blocked' ? '⛔' : 'ℹ'} ${escHtml(w.text)}</div>`).join('')}</details>` : '';
   el.innerHTML = `
     <div class="llm-detail-head">
       <span class="llm-state ${escHtml(req.status)}">${LLM_STATE_LABEL[req.status] || escHtml(req.status)}</span>
@@ -2547,6 +2654,7 @@ function renderLlmDetail() {
       <h4>② 結果を直す</h4>
       ${req.result ? `<div class="llm-result">
         ${llmResultHtml(req)}
+        ${llmUnknownHtml(req)}
         ${warns}
         <details class="llm-more"><summary>LLM の生の返答</summary><pre class="preview">${escHtml(req.raw)}</pre></details>
       </div>` : `<div class="hint">${busy ? 'LLM が作成中です…' : '① で作成すると、ここに下書きが出ます（すべて手で直せます）'}</div>`}
@@ -2589,6 +2697,7 @@ function renderLlmDetail() {
     resBox.querySelectorAll('[data-odel]').forEach(b => b.onclick = () => { b.closest('.llm-outfit-row').remove(); onEdit(); });
     resBox.querySelector('[data-preview-box]')?.addEventListener('toggle', e => { llmPreviewOpen = e.target.open; });
     updateLlmPreview(el, req);
+    llmBindUnknown(el, req);
   }
   // ③ 生成設定
   el.querySelector('[data-auto-gen]')?.addEventListener('change', e => { req.autoGen = e.target.checked; persistLlmRequests(); });
