@@ -233,6 +233,30 @@ JOB_LOCK = threading.Lock()
 GEN_QUEUE = []
 GEN_SEQ = 0
 
+# キュー項目ごとの結果 (メモリのみ。MCP の wait_job が「自分が積んだジョブ」の画像を拾うため)
+# id → {"id", "label", "mode", "status", "total", "images": [{path, src, url, seed, label}], "error"}
+# status: queued → running → done / error / stopped、待機中に取り消されたら cancelled
+JOB_RESULTS = {}
+JOB_RESULTS_MAX = 200
+
+
+def job_result_new(entry):
+    JOB_RESULTS[entry["id"]] = {"id": entry["id"], "label": entry["label"], "mode": entry["mode"],
+                                "status": "queued", "total": len(entry["jobs"]), "images": [], "error": ""}
+    while len(JOB_RESULTS) > JOB_RESULTS_MAX:
+        JOB_RESULTS.pop(next(iter(JOB_RESULTS)))
+
+
+def job_result_set(item_id, **kw):
+    r = JOB_RESULTS.get(item_id)
+    if r:
+        r.update(kw)
+
+
+def job_results_cancel(entries):
+    for e in entries:
+        job_result_set(e["id"], status="cancelled")
+
 # LLM が終わってから画像生成を再開するまでの猶予 (秒)。シチュの「件数」N は1件ずつ続けて送られてくるので、
 # その合間に画像ジョブが割り込むと毎回 LLM と画像モデルの両方が載せ替えになる
 LLM_GRACE_SEC = 5.0
@@ -442,7 +466,7 @@ def resolve_jobs(recipe, settings, characters, situations, faces, mode="full",
                          if seed >= 0 else f"{date_str}_random.png")
             jobs.append({
                 "step": idx, "nn": nn, "situId": situ["id"], "seq": i + 1,
-                "width": size["width"], "height": size["height"],
+                "width": size["width"], "height": size["height"], "sizeKey": size_key,
                 "prompt": prompt, "negative": job_negative, "seed": seed,
                 "file": plan_file,
                 "folder": f"{nn}_{situ['id']}",
@@ -979,8 +1003,12 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
                 JOB["done"] += 1
                 rel = out_file.relative_to(OUTPUT_DIR).as_posix()
                 JOB["current"] = f"{folder}/{fname}"
-                JOB["images"].append({"url": f"/output/{rel}", "seed": actual_seed,
-                                      "label": f"{gj['nn']}-{gj['seq']} {gj['situId']}"})
+                img = {"url": f"/output/{rel}", "seed": actual_seed,
+                       "label": f"{gj['nn']}-{gj['seq']} {gj['situId']}", "queueId": JOB.get("entry_id")}
+                JOB["images"].append(img)
+                r = JOB_RESULTS.get(JOB.get("entry_id"))
+                if r:
+                    r["images"].append({**img, "src": "output", "path": rel})
             JOB["done"] += len(group) - len(saved)   # 返ってきた画像がバッチ数より少ない場合も進捗は進める
             if generated:
                 avg = (time.time() - t0) / generated
@@ -988,6 +1016,7 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
     except Exception as e:
         if not JOB["stop"]:
             JOB["error"] = str(e)
+            job_result_set(JOB.get("entry_id"), error=str(e))
     finally:
         JOB["current"] = ""
         JOB["eta_sec"] = None
@@ -1030,6 +1059,7 @@ def api_generate(body: dict = Body(...)):
         entry = {"id": GEN_SEQ, "label": label, "recipe": recipe, "settings": settings,
                  "jobs": jobs, "mode": mode, "resume": bool(body.get("resume")), "to_test": to_test}
 
+        job_result_new(entry)
         start_worker = not JOB["running"]
         if start_worker:
             # アイドルからの開始。ここで進捗をリセットしワーカーを起動する
@@ -1055,6 +1085,7 @@ def api_stop():
     JOB["stopped"] = True
     # 全停止: 待機中のキューも破棄する (個別取り消しは DELETE /api/queue/{id})
     with JOB_LOCK:
+        job_results_cancel(GEN_QUEUE)
         GEN_QUEUE.clear()
         JOB["queue"] = []
     # フラグだけでは実行中の1枚が終わるまで止まらないので生成エンジン側も中断させる
@@ -1297,9 +1328,16 @@ def api_plan(body: dict = Body(...)):
     characters = read_data("characters")["characters"]
     situ_data = read_data("situations")
     situations = situ_data["situations"]
+    # 未登録のシチュ (LLM の下書きなど) を body.situations で渡すと、同じ id の登録済みより優先して使う
+    extra = [s for s in (body.get("situations") or []) if isinstance(s, dict) and s.get("id")]
+    if extra:
+        ids = {s["id"] for s in extra}
+        situations = extra + [s for s in situations if s.get("id") not in ids]
     faces = read_data("faces")["faces"]
     jobs = resolve_jobs(recipe, settings, characters, situations, faces, "full", None,
                         tag_prompts=situ_data.get("tagPrompts"), tag_negatives=situ_data.get("tagNegatives"))
+    if body.get("format") == "json":
+        return {"jobs": jobs}
     lines = []
     for j in jobs:
         seed = j["seed"] if j["seed"] >= 0 else "random"
@@ -1364,6 +1402,7 @@ def api_generate_free(body: dict = Body(...)):
         label = f"{head} [{size_key} x{count}{batch_txt} seed={seed_txt}]"
         entry = {"id": GEN_SEQ, "label": label, "recipe": recipe,
                  "settings": settings, "jobs": jobs, "mode": "free", "resume": False, "to_test": False}
+        job_result_new(entry)
 
         if not JOB["running"]:
             # アイドルからの開始。ここで進捗をリセットしワーカーを起動する
@@ -1387,10 +1426,13 @@ def queue_worker():
     while True:
         with JOB_LOCK:
             if JOB["stop"] or not GEN_QUEUE:
+                job_results_cancel(GEN_QUEUE)
                 GEN_QUEUE.clear()
-                JOB.update(running=False, current="", label="", eta_sec=None, queue=[])
+                JOB.update(running=False, current="", label="", eta_sec=None, queue=[], entry_id=None)
                 return
             entry = GEN_QUEUE.pop(0)
+            JOB["entry_id"] = entry["id"]
+            job_result_set(entry["id"], status="running")
             JOB["queue"] = [q for q in JOB["queue"] if q["id"] != entry["id"]]
             JOB["label"] = entry["label"]
             JOB["mode"] = entry["mode"]
@@ -1398,6 +1440,17 @@ def queue_worker():
             JOB["toTest"] = entry["to_test"]
         run_generation(entry["recipe"], entry["settings"], entry["jobs"],
                        entry["mode"], entry["resume"], entry["to_test"], finalize=False)
+        r = JOB_RESULTS.get(entry["id"]) or {}
+        job_result_set(entry["id"], status="stopped" if JOB["stop"] else ("error" if r.get("error") else "done"))
+
+
+@app.get("/api/queue/{item_id}")
+def api_queue_get(item_id: int):
+    """キュー項目1件の状態と生成済み画像 (JOB_RESULTS。サーバー再起動で消える)"""
+    r = JOB_RESULTS.get(item_id)
+    if not r:
+        raise HTTPException(404, f"キュー項目 {item_id} の記録がありません (サーバー再起動で消えます)")
+    return r
 
 
 @app.delete("/api/queue/{item_id}")
@@ -1408,6 +1461,7 @@ def api_queue_delete(item_id: int):
         if not hit:
             return {"ok": False}
         GEN_QUEUE.remove(hit)
+        job_results_cancel([hit])
         JOB["queue"] = [q for q in JOB["queue"] if q["id"] != item_id]
         JOB["total"] = max(JOB["done"], JOB["total"] - len(hit["jobs"]))
         return {"ok": True, "queued": len(JOB["queue"]), "total": JOB["total"]}
@@ -2091,6 +2145,47 @@ def api_llm_generate(body: dict = Body(...)):
     warnings = []
     draft = spec["normalize"](obj, inp, ctx, settings, warnings)
     return {"draft": draft, "warnings": warnings, "raw": raw, "model": model}
+
+
+_LLM_REQ_LOCK = threading.Lock()
+
+
+@app.post("/api/llm/requests")
+def api_llm_add_request(body: dict = Body(...)):
+    """依頼行を llm_requests.json の先頭に1件足す (MCP から。GUI は保存前・タブ表示時にサーバー側で増えた行を取り込む)"""
+    req = body.get("request")
+    if not isinstance(req, dict) or req.get("kind") not in LLM_KINDS:
+        raise HTTPException(400, "request {kind, input, ...} が必要です")
+    with _LLM_REQ_LOCK:
+        data = read_data("llm_requests")
+        reqs = data.get("requests") or []
+        req.setdefault("id", "r_" + hashlib.md5(f"{time.time()}{random.random()}".encode()).hexdigest()[:12])
+        if any(r.get("id") == req["id"] for r in reqs):
+            raise HTTPException(409, f"依頼 id {req['id']} は既にあります")
+        reqs.insert(0, req)
+        data["requests"] = reqs
+        write_json(DATA_DIR / "llm_requests.json", data)
+    return {"ok": True, "id": req["id"]}
+
+
+@app.post("/api/tags/check")
+def api_tags_check(body: dict = Body(...)):
+    """プロンプトのタグを辞書と照らす {prompt, suggest?, limit?} → {normalized, unknown[{tag, suggestions}], replaced, blocked}
+    LLM の正規化 (normalize_tag_text) と同じ判定。(tag:1.2) の重みは外して見る。LoRA・ワイルドカード等は対象外"""
+    text = str(body.get("prompt") or "")
+    text = re.sub(r"\bBREAK\b|\n", ",", text)
+    text = re.sub(r"(?<!\\)\(([^()]+?):-?[\d.]+\)", r"\1", text)
+    warnings = []
+    normalized = normalize_tag_text(text, "prompt", warnings)
+    limit = max(1, min(int(body.get("limit") or 5), 20))
+    unknown = []
+    for w in warnings:
+        if w["level"] == "unknown":
+            unknown.append({"tag": w["tag"],
+                            "suggestions": suggest_tags(w["tag"], limit) if body.get("suggest", True) else []})
+    return {"normalized": normalized, "unknown": unknown,
+            "replaced": [w["text"] for w in warnings if w["level"] == "info"],
+            "blocked": [w["tag"] for w in warnings if w["level"] == "blocked"]}
 
 
 # ---------------------------------------------------------------- 静的配信

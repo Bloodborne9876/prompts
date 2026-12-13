@@ -51,6 +51,19 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 - シチュの「コマ数」(`input.frames`、0〜12、0 = 任せる): 指定すると1回の LLM 呼び出しで、状況に書いた動作 (例「立つ → 座る → おじぎ」) を順番どおり、ちょうど N 件の variations で返させる (`_situation_vars()` がテンプレ変数 `{{frames}}` / `{{variationRule}}` を切り替える)。コマ指定時は variations の重複除去をせず、件数が違えば warning を出す (切り詰めない)。結果の `frames` は表示用で、登録時には保存しない
 - GPU の排他 (`server.py` の `GpuGate` / `GPU_GATE`): LLM と画像生成を同じ GPU で同時に走らせると VRAM が溢れて両方とも桁違いに遅くなる (Strata 90 tok/s → 10 tok/s 台、画像もほぼ停止) ため、`/api/llm/generate` は実行中の画像ジョブ (1枚/1バッチ) の終了を待ってから Strata に投げ、`run_generation()` は LLM の実行中・開始待ちの間と終了後 `LLM_GRACE_SEC` (5秒、件数 N の連続送信の合間に割り込ませないため) は次のジョブを始めない。待機中は進捗の current に「LLM の応答待ち」と出る
 - シチュの「案の数」N (`req.batchN`): 同じ依頼を N 回順に LLM へ送り、2案目以降は一覧の直下に新しい依頼 (status `queued`) を作る。③ の「作成したら自動で生成」(`req.autoGen`) なら全案作り終えてからまとめてキューに積む (LLM と画像生成を交互にするとモデル載せ替えが毎回起きるため)。未登録下書き同士の id 重複は `uniqLlmSituId()` で `_2` などを付けて避ける。一覧下の「🎨 未登録の結果をまとめて生成」は status `done` の依頼を一括投入
+- 依頼行はサーバー側でも増える (`POST /api/llm/requests` が `llm_requests.json` の先頭に足す。MCP の `llm_generate` が使う)。GUI は依頼を丸ごと保存するので、`persistLlmRequests()` は保存前に `pullLlmRequests()` でサーバーにだけある行を取り込む (GUI で消した行は `llmDeletedIds` で除く)。タブ表示時も取り込む
+
+## MCP サーバー (mcp_server.py)
+
+muse などのエージェントから操作するための MCP サーバー。`server.py` の HTTP API を呼ぶだけの薄いラッパーで、生成キュー・GPU 排他は `server.py` 側にある (import して直接呼ばない)。`pip install "mcp>=2.3,<3"` (2.x の `MCPServer` を使う。1.x の FastMCP ではない)
+
+- 起動: クライアントの設定から `python C:\temp\sell\SituationEditor\mcp_server.py` (stdio)。`--http` で Streamable HTTP (`http://127.0.0.1:8862/mcp`、ポートは `SITUATION_EDITOR_MCP_PORT`)。接続先は `SITUATION_EDITOR_URL` > `settings.editorPort`。server.py が起動済みであること
+- エージェント向けの説明書は `MCP_GUIDE.md` (`read_guide` ツールで返す)。ツールを増やしたり変えたりしたら説明書も直す
+- ツール: ライブラリ (`list_library` / `get_library_item` / `search_tags` / `check_tags`)、プロンプト (`compose_prompt` / `plan_recipe` / `get_image_prompt`)、LLM (`llm_status` / `llm_rules` / `llm_requests` / `llm_get_request` / `llm_generate`)、生成 (`generate_free` / `generate_situation` / `run_recipe` / `wait_job` / `progress` / `cancel_job` / `stop_all`)、画像 (`recent_images` / `get_image`)
+- 想定内の失敗は `EditorError` (= `ToolError`) で投げる。それ以外の例外は文言がクライアントに届かない
+- `compose_prompt` / `generate_situation` は一時レシピを `POST /api/plan` (`format: "json"`) に通すので実生成と同じ合成になる。LLM の未登録下書きは `situations` に入れて渡す (同じ id の登録済みより優先)。キャラ・服装の下書きは GUI の `llmFreePayload()` と同じ組み立て
+- `wait_job` は `GET /api/queue/{id}` (`JOB_RESULTS`) をポーリングし、画像は JPEG に縮小して返す
+- 入れていないもの: 画像削除・settings の書き換え・`/api/data` への丸ごと書き込み。LLM の結果のライブラリ登録は GUI で人が行う
 
 ## 技術スタック
 
@@ -64,6 +77,7 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 ```
 server.py              サーバー本体 (配信 / ファイルIO / タグ補完 / 生成エンジン)
 editor.html            GUI (サーバーから配信)
+mcp_server.py          MCP サーバー (server.py の API を呼ぶラッパー。下記「MCP サーバー」)
 start_editor.bat       起動ランチャー
 data/
   settings.json        API URL / サイズプリセット / 生成パラメータ / ポート
@@ -99,7 +113,8 @@ settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組み
 ### 生成キュー
 
 `/api/generate`（レシピ）と `/api/generate-free`（フリー）は同じ `GEN_QUEUE` に積む共通キュー方式 (`server.py` の `queue_worker`)。
-実行中でも追加投入でき、レシピとフリーのジョブを混在させて積める。`/api/queue/{id}` で待機中の項目を個別取消可能。
+実行中でも追加投入でき、レシピとフリーのジョブを混在させて積める。`DELETE /api/queue/{id}` で待機中の項目を個別取消可能。
+項目ごとの状態 (queued / running / done / error / stopped / cancelled) と生成した画像は `JOB_RESULTS` (メモリのみ、最新 200 件) に残り、`GET /api/queue/{id}` で引ける (実行中の項目 id は `JOB["entry_id"]`)。
 フリータブにはキュー表示 UI (`renderFrQueue`) がある。停止処理中 (`JOB["stop"]`) の間だけ追加投入は 409 で弾かれる。
 
 ## 開発ルール

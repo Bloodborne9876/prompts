@@ -561,7 +561,10 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
   else if (b.dataset.tab === 'characters') { renderCharList(); if (curChar) renderCharDetail(); }
   else if (b.dataset.tab === 'faces') { renderFaceList(); if (curFace) renderFaceDetail(); }
   else if (b.dataset.tab === 'recipes') { refreshRecipeTab(); }
-  else if (b.dataset.tab === 'llm') { renderLlmTab(); if (!llmChecked) llmCheckConnection(); }
+  else if (b.dataset.tab === 'llm') {
+    renderLlmTab(); if (!llmChecked) llmCheckConnection();
+    pullLlmRequests().then(n => { if (n) renderLlmTab(); }).catch(() => { });
+  }
 });
 document.querySelector('.tabs button').click();
 
@@ -2046,10 +2049,23 @@ function errText(e) {
   try { const j = JSON.parse(e.message); if (j && j.detail) return typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { }
   return e.message;
 }
+// 依頼行はサーバー側 (MCP の POST /api/llm/requests) でも先頭に増える。丸ごと保存で消さないよう、
+// 保存前とタブ表示時にサーバーにだけある行 (この画面で消したものは除く) を先頭に取り込む
+const llmDeletedIds = new Set();
+async function pullLlmRequests() {
+  const srv = (await api.get('/api/data/llm_requests')).requests || [];
+  const have = new Set(llmRequests.map(r => r.id));
+  const add = srv.filter(r => r.id && !have.has(r.id) && !llmDeletedIds.has(r.id));
+  if (add.length) llmRequests.unshift(...add);
+  return add.length;
+}
 function persistLlmRequests() {
   clearTimeout(llmSaveTimer);
-  llmSaveTimer = setTimeout(() => {
+  llmSaveTimer = setTimeout(async () => {
+    let added = 0;
+    try { added = await pullLlmRequests(); } catch { }
     api.put('/api/data/llm_requests', { requests: llmRequests }).catch(e => status('llm_requests.json 保存エラー: ' + e.message));
+    if (added && $('tab-llm')?.classList.contains('active')) renderLlmTab();
   }, 400);
 }
 // 送信先プロバイダ ('local' | 'openrouter')。チェックボックスが正、初期値は settings.llm.provider
@@ -2767,6 +2783,7 @@ async function llmAction(act, req, el) {
     if (req.result && req.status !== 'registered' && !confirm('未登録の結果があります。この依頼を削除しますか？')) return;
     if (!req.result && !confirm('この依頼を削除しますか？')) return;
     const idx = llmVisibleRows().indexOf(req);
+    llmDeletedIds.add(req.id);
     llmRequests = llmRequests.filter(r => r !== req); persistLlmRequests();
     const rest = llmVisibleRows();   // 削除した位置の次 (無ければ前) を選ぶ
     llmSel[req.kind] = (rest[idx] || rest[idx - 1])?.id || '';
