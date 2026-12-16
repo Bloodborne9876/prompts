@@ -11,6 +11,8 @@ FastAPI サーバー (`server.py`) + シングルページ GUI (`editor.html`) �
 start_editor.bat          # = python server.py → http://127.0.0.1:8861
 ```
 
+ヘッダーの「🔄 再起動」(`POST /api/restart`) で同じコンソールのまま server.py を起動し直せる。`start_editor.bat` が環境変数 `SITUATION_EDITOR_LAUNCHER=1` を立て、終了コード 3 (`RESTART_EXIT_CODE`) なら `python server.py --restarted` をやり直すループで動かしているときだけ有効 (`GET /api/ping` の `canRestart` でボタンを出す)。`--restarted` ではブラウザを開かず、同じポートが空くのを待つ。生成の実行中・待機中・LLM の実行中は 409 で確認してから `force` で止める (キューはメモリのみで消える)。GUI は `/api/ping` の `startedAt` が変わったら画面を読み直す。start_editor.bat は Shift-JIS + CRLF
+
 前提は `settings.json` の `backend` で決まる:
 
 - `"webui"`: SD WebUI Forge Neo が `:7860` で起動済み
@@ -21,9 +23,11 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 - 生成は `POST /api/v2/jobs` (API形式ワークフロー) → `GET /api/v2/jobs/{id}` ポーリング → 出力画像取得。停止は `POST .../cancel`。API 依存は `server.py` の `ComfyV2Client` に隔離
 - ワークフローは `data/workflows/<settings.comfy.workflow>` (ComfyUI で「Save (API Format)」した JSON)。UI 形式は不可
 - `settings.comfy.nodes` で「役割 → ノードの `_meta.title` (または ID)」を対応付け、`build_comfy_workflow()` が値だけ差し替える。必須: positive / negative / seed / width / height。任意: steps (フリータブの steps 指定時のみ上書き) / cfg / lora / output / batch (バッチサイズ。未指定ならバッチ生成不可) / hires / hiresSteps / hiresDenoise / hiresCfg (Hires テンプレの infotext 用、読むだけ)
+- モデル: 生成するタブごとに選ぶ。レシピタブの「モデル」(`rModel`) は `recipe.model` に保存、フリータブの「モデル」(`frModel`) は localStorage に記憶し、LLM作成の画像生成もフリータブの値を使う。空 = テンプレのまま。GUI は `/api/generate-free` に `body.model` を送り、`/api/generate` は `body.model` > `recipe.model` を使う。`settings_with_model()` が積む時点の settings の `comfy.model` に入れ (キューの項目は積んだ時点の settings を持つので、積み済みの分はあとで変えても変わらない)、`build_comfy_workflow()` がモデル読み込みノード (`settings.comfy.nodes.model`、未指定なら最初の UNETLoader / CheckpointLoaderSimple、`comfy_model_node()`) の `unet_name` / `ckpt_name` を差し替える。通常・Hires の両テンプレに効き、infotext の `Model:` も差し替え後の名前。model を送らない呼び出し (MCP など) はテンプレのまま (settings.json に `comfy.model` があっても使わない。タブの「テンプレのまま」と食い違わないように)。選択肢は `GET /api/models` (ローダーの `/object_info` の一覧)。WebUI バックエンドでは欄を出さない
 - steps・cfg・sampler・Spectrum・Hires などは**テンプレ側の値が正** (`settings.generation` は WebUI 専用)。GUI の Spectrum チェックは comfyui では無視される。HiresFix チェックは `settings.comfy.workflowHires` のテンプレへの切替として働く。`txt2img_hires.json` は A1111 と同じ2パス構成: VAEDecode → アップスケーラ (`UpscaleModelLoader`, title `HiresFix`) → `Hires Scale` 倍まで縮小 (倍率はモデルの拡大率から自動計算、4x/2x どちらのモデルでも可) → VAEEncode → 2つ目の KSampler (`Hires Steps` / `Hires Denoise` / `Hires CFG`、モデルは Spectrum パッチ前の LoRA 出力) → VAEDecode。値は ComfyUI でテンプレを編集して変える。infotext には `comfy.nodes.hires` のアップスケーラ名、出力サイズから逆算した倍率 (`Hires upscale:`)、`hiresSteps` / `hiresDenoise` / `hiresCfg` ロールの値 (`Hires steps` / `Denoising strength` / `Hires CFG Scale`) を入れる
 - `{a|b}` / `__wildcard__` は ImpactWildcardProcessor がサーバー側で展開する。`{2-5$$a|b}` は `to_impact_wildcard()` で `{2-5$$, $$a|b}` に変換 (WebUI と同じ ", " 区切りにするため)
 - `<lora:名前:重み>` は `extract_loras()` で抜き出して Power Lora Loader (rgthree) の `lora_N` に差し込む。名前は ComfyUI の LoRA 一覧 (`/object_info/LoraLoader`) から stem で解決
+- LoRA 名の補完: `class="tagcomp"` の欄でキャレットの前が `<名前` / `<lora:名前` のとき (`tcLoraToken`)、タグの代わりに `GET /api/loras?q=&limit=&refresh=` の候補を出し、`<lora:名前:1>, ` を差し込む (既存タグの途中で選び直すと閉じ `>` まで置き換えて重みは残す)。一覧は `lora_catalog()` が backend に合わせて ComfyUI (`comfy_lora_names()`) か WebUI (`/sdapi/v1/loras`) から取り、`LORA_CATALOG_TTL` (300秒) キャッシュ。同じ stem は1件にまとめ、ComfyUI では `comfy_resolve_lora()` と同じく Anima 系フォルダの方を残す。並びは名前の前方一致 → 部分一致 → フォルダ名一致 → activation text 一致。LoRA 名は括弧をエスケープしない。LoRA と同じフォルダの `同名.json` (WebUI の LoRA 編集 / Civitai Helper 形式) があれば `lora_sidecar()` が `activation text` / `preferred weight` / `notes` を読み、候補に表示して、確定時に重み (無ければ 1) とタグ直後の activation text に使う (同じ文が欄にあれば入れない。`||` 区切りは区切りごとに別候補)。ComfyUI の実フォルダは `/internal/folder_paths` の `loras` から引く
 - 結果の PNG に `build_infotext()` で A1111 形式 infotext を合成して `parameters` チャンクに書く (ギャラリー/PNG情報が依存)。ComfyUI の `prompt` チャンクも残す
 - `previewOnly: true` で SaveImage を PreviewImage に差し替え、ComfyUI 側 output との二重保存を避ける
 - `seed < 0` は送信前にサーバーで確定する (ComfyUI はシードを返さないため)
@@ -41,7 +45,7 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 - Strata は文法で縛らず事後検証するだけなので、モデルが値の開き引用符を落とす (`"note":説明文"`、キャラの outfits で頻発) と 502 `model did not return valid JSON` になる。その場合は response_format なしでスキーマを system に書き足して取り直し、`repair_llm_json()` (引用符補完・不正エスケープの二重化) で読む
 - テンプレートでは括弧をエスケープさせない (`\(` は JSON の不正エスケープになる)。`name (series)` のエスケープは正規化側で付ける
 - 正規化: タグは `_`→空白・小文字化・`name (series)` の括弧エスケープ・重複除去。`LLM_BLOCKED_WORDS` に当たるタグは除外して warning (level `blocked`)、タグ辞書に無いものは削除せず warning (`unknown`)。id は slug 化して既存と重ならないようにする
-- 辞書に無いタグ (`unknown`) は ② にタグごとの行を出し (`llmUnknownHtml` / `llmBindUnknown`)、近い辞書タグの候補ボタン・「辞書で探す」入力 (タグ補完付き)・✕ 消す・このまま (警告だけ消す) で直せる。書き換えは結果のタグ欄にある同じタグ全部 (`llmTagSlots`)。候補は `POST /api/tags/suggest` `{tags, limit}` → `suggest_tags()`: 綴りの近いもの (difflib) を先に、次に単語の重なり (正式名・別名の単語。複数形の s をそろえ、辞書に無い単語は頭に当たる単語で半分) − 余計な単語数 の大きい順。絵師・メタのカテゴリ (`TAG_CATEGORY`、`load_tags()` が danbooru.csv の2列目から作る) は候補にしない
+- 辞書に無いタグ (`unknown`) は ② にタグごとの行を出し (`llmUnknownHtml` / `llmBindUnknown`)、近い辞書タグの候補ボタン・「辞書で探す」入力 (タグ補完付き)・✕ 消す・このまま (警告だけ消す)・📖 辞書に追加 で直せる。「辞書に追加」は `POST /api/tags/add` `{tags}` で自前の追加辞書 `data/user_tags.csv` (danbooru.csv と同じ列、件数 0) に追記し、起動中の `TAGS` にも足すので再起動なしで ⚠ 判定・タグ補完・`/api/tags/check` に効く (GUI はほかの依頼の同じ ⚠ も消す)。`load_tags()` は tagcomplete の CSV の後にこれを読む。tagcomplete 側の CSV は書き換えない。書き換えは結果のタグ欄にある同じタグ全部 (`llmTagSlots`)。候補は `POST /api/tags/suggest` `{tags, limit}` → `suggest_tags()`: 綴りの近いもの (difflib) を先に、次に単語の重なり (正式名・別名の単語。複数形の s をそろえ、辞書に無い単語は頭に当たる単語で半分) − 余計な単語数 の大きい順。絵師・メタのカテゴリ (`TAG_CATEGORY`、`load_tags()` が danbooru.csv の2列目から作る) は候補にしない
 - テンプレート (`data/llm/*.md`) は system 節の末尾に `LLM_FIXED_RULES` が必ず付く
 - 画面構成: 上 = 作る種類 (`llmKind`) の切替、左 = その種類の依頼一覧 (`renderLlmList`、新しい順 = `llm_requests.json` の先頭が最新、登録済みは既定で隠す)、右 = 選択中の依頼 (`renderLlmDetail`) を「① 依頼する (ルール・指示の呼び出し・入力・作成/案の数) → ② 結果を直す → ③ 使う (登録・画像生成の枚数/seed共通/自動生成・フリーで試す)」の順に並べる。LLM 側の設定は ①、画像生成の設定は ③ にだけ置く。ルール・登録した指示・送信履歴・接続先は「⚙ ルール・指示・接続」の別画面 (`toggleLlmSettings`)。依頼の状態が変わったら `llmRefresh(req)` (一覧を更新し、表示中なら右側も描き直す)
 - ルール (= 登録システムプロンプト。画面上の呼び名は「ルール」): `data/llm_prompts.json` の `systems [{id, kind, name, text}]` (GUI が書く)。① の「📜 ルール」で選ぶと GUI が本文ごと `system: {id, name, text}` で送り、サーバーはテンプレートの `## system` の代わりに使う (`{{変数}}` 置換と `LLM_FIXED_RULES` 付加は同じ)。空・未選択なら標準 (テンプレート)。「⚙」画面の「新規」は `GET /api/llm/template/{kind}` の system 節を下敷きにする
@@ -52,6 +56,7 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 - GPU の排他 (`server.py` の `GpuGate` / `GPU_GATE`): LLM と画像生成を同じ GPU で同時に走らせると VRAM が溢れて両方とも桁違いに遅くなる (Strata 90 tok/s → 10 tok/s 台、画像もほぼ停止) ため、`/api/llm/generate` は実行中の画像ジョブ (1枚/1バッチ) の終了を待ってから Strata に投げ、`run_generation()` は LLM の実行中・開始待ちの間と終了後 `LLM_GRACE_SEC` (5秒、件数 N の連続送信の合間に割り込ませないため) は次のジョブを始めない。待機中は進捗の current に「LLM の応答待ち」と出る
 - シチュの「案の数」N (`req.batchN`): 同じ依頼を N 回順に LLM へ送り、2案目以降は一覧の直下に新しい依頼 (status `queued`) を作る。③ の「作成したら自動で生成」(`req.autoGen`) なら全案作り終えてからまとめてキューに積む (LLM と画像生成を交互にするとモデル載せ替えが毎回起きるため)。未登録下書き同士の id 重複は `uniqLlmSituId()` で `_2` などを付けて避ける。一覧下の「🎨 未登録の結果をまとめて生成」は status `done` の依頼を一括投入
 - 依頼行はサーバー側でも増える (`POST /api/llm/requests` が `llm_requests.json` の先頭に足す。MCP の `llm_generate` が使う)。GUI は依頼を丸ごと保存するので、`persistLlmRequests()` は保存前に `pullLlmRequests()` でサーバーにだけある行を取り込む (GUI で消した行は `llmDeletedIds` で除く)。タブ表示時も取り込む
+- 💬 チャット (自由会話): 上部の「💬 チャット」で依頼とは別の画面 (`#llmChatView`、`llmChatMode`) に切り替わる。会話は `data/llm_chats.json` の `chats [{id, title, system, messages[{role, content, think?, model?, error?, stopped?, finish?}], updatedAt}]` (GUI が丸ごと書く、最近使った順)。`POST /api/llm/chat` `{messages, system?, provider?, model?}` は NDJSON のストリーム (`{wait}` GPU 待ち / `{model}` / `{text}` / `{think}` = reasoning_content / 最後に `{done, finish}` か `{error}`)。API 依存は `LlmClient.chat_stream()`。接続先・モデルは依頼と同じ (⚙)、温度・最大トークンは `settings.llm.chat` の `temperature` / `maxTokens` で上書き可。ローカルなら `GPU_GATE.llm()` を握る。■ 停止 (fetch の abort) で切断されたとき Starlette は yield で止まったジェネレーターを閉じないので、`ClosingStreamingResponse` が `aclose()` して LLM 接続と `GPU_GATE` を確実に解放する (これが無いと停止後に画像生成が再開しない)。本文中の `<think>` は GUI (`lcSplitThink`) で思考に分け、送り返すときは外す
 
 ## MCP サーバー (mcp_server.py)
 
@@ -86,6 +91,8 @@ data/
   llm_requests.json    LLM作成タブの依頼行 (kind / input / systemId / status / result / warnings)
   llm_prompts.json     LLM作成タブで登録したシステムプロンプト (systems) と指示 (instructions)
   llm_history.json     LLM作成タブの送信履歴 (サーバーが追記)
+  llm_chats.json       LLM作成タブの 💬 チャットの会話 (GUI が書く)
+  user_tags.csv        自前の追加タグ辞書 (LLM作成タブの「📖 辞書に追加」で追記。tagcomplete の辞書に足して読む)
   llm/*.md             LLM への指示文テンプレート (character / outfit / situation。"## system" / "## create" / "## refine" 節)
   faces.json           表情プリセット (ワイルドカード記法 `__face/xxx__` や `2-5$${a,b,c}` も可)
   styles.json           フリータブ用のスタイル (よく使うポジ+ネガのプリセット) 保存先
@@ -96,7 +103,7 @@ scripts/               CLI版生成・取り込み・検証・PNGプロンプト
 library/               situations.json の可読エクスポート (自動生成)
 ```
 
-`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles, llm_requests, llm_prompts, llm_history}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
+`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles, llm_requests, llm_prompts, llm_history, llm_chats}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
 settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組みを返す (`read_data()`)。サーバー内でも data を読むときは `read_data()` を使う。
 
 ## GUI タブ構成 (editor.html)
@@ -105,7 +112,7 @@ settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組み
 - **シチュエーション** — シチュエーションライブラリの編集。名前/id/タグ検索 + タグ絞り込みセレクトあり。一覧はカテゴリ (`settings.situationCategories` の順、末尾が受け皿) でグループ分け。旧データの `phase` は読み込み時に category として扱い、保存時に category へ移す
 - **表情** — faces.json の編集
 - **キャラ** — characters.json の編集 (base + 服装パターン + 説明)
-- **🤖 LLM作成** — 自然文の依頼をローカルLLMに送り、返った下書きを編集して登録する。左に依頼一覧、右に ① 依頼 → ② 結果 → ③ 使う (下記「ローカルLLM」)
+- **🤖 LLM作成** — 自然文の依頼をローカルLLMに送り、返った下書きを編集して登録する。左に依頼一覧、右に ① 依頼 → ② 結果 → ③ 使う (下記「ローカルLLM」)。「💬 チャット」で自由会話もできる
 - **フリー** — レシピを使わずプロンプト直打ちで生成する WebUI 的モード。ネガティブプリセットの上書き/新規保存/既定化/削除 (`updateSettingsOnDisk()` でディスクの最新 settings に適用して保存)、スタイル(よく使う)プリセットの保存/適用、「📝 シチュエーション化」(直接プロンプトをシチュエーションとして登録。2回目以降は前回との差分タグのみ自動採用) に対応
 - **ギャラリー** — output/ 配下の生成画像を folder/日付/ファイル名で絞り込み表示、選択削除、PNG infotext 表示
 - **設定** — settings.json の直接編集 (品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ)

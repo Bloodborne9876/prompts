@@ -76,10 +76,10 @@
   .llm-kinds button.sel { background: var(--accent); color: #fff; border-color: var(--accent); }
   #llmConnBadge { cursor: pointer; }
   .llm-split { height: calc(100vh - 150px); }
-  #llmList .llm-li { white-space: normal; }
-  #llmList .llm-li-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #llmList .llm-li-sub { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--fg-dim); margin-top: 2px; white-space: nowrap; overflow: hidden; }
-  #llmList .llm-li.sel .llm-li-sub { color: #e6ecff; }
+  #llmList .llm-li, #lcList .llm-li { white-space: normal; }
+  #llmList .llm-li-title, #lcList .llm-li-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #llmList .llm-li-sub, #lcList .llm-li-sub { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--fg-dim); margin-top: 2px; white-space: nowrap; overflow: hidden; }
+  #llmList .llm-li.sel .llm-li-sub, #lcList .llm-li.sel .llm-li-sub { color: #e6ecff; }
   .llm-detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
   .llm-step { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px 12px; margin-bottom: 12px; }
   .llm-step > h4 { margin: 0 0 4px; font-size: 14px; }
@@ -111,6 +111,27 @@
   button.llm-cand small { margin-left: 4px; color: var(--fg-dim); font-family: "Yu Gothic UI", sans-serif; }
   .llm-unk-tools { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
   .llm-unk-tools input { width: 170px; padding: 3px 6px; font-size: 12px; }
+  .llm-kinds .llm-kinds-sep { width: 1px; background: var(--border); margin: 0 6px; }
+  .lc-main { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .lc-head { display: flex; gap: 8px; align-items: center; }
+  .lc-head input { flex: 1; font-family: inherit; }
+  #lcSystem { font-family: inherit; }
+  .lc-log { flex: 1; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); padding: 8px 12px; }
+  .lc-msg { max-width: 86%; width: fit-content; margin: 8px 0; padding: 8px 12px; border-radius: 10px; }
+  .lc-msg.user { margin-left: auto; background: var(--accent2); color: #fff; }
+  .lc-msg.assistant { background: var(--bg3); }
+  .lc-body { white-space: pre-wrap; word-break: break-word; line-height: 1.65; }
+  .lc-think { font-size: 12px; color: var(--fg-dim); margin-bottom: 6px; }
+  .lc-think > summary { cursor: pointer; }
+  .lc-think > div { white-space: pre-wrap; word-break: break-word; border-left: 2px solid var(--border); padding-left: 8px; margin-top: 4px; max-height: 240px; overflow-y: auto; }
+  .lc-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 6px; font-size: 11px; color: var(--fg-dim); }
+  .lc-msg.user .lc-meta { color: #c8d6f5; justify-content: flex-end; }
+  .lc-meta button { font-size: 11px; padding: 1px 7px; }
+  .lc-err { color: var(--danger); font-size: 12px; margin-top: 4px; }
+  .lc-note { color: var(--warn); font-size: 12px; margin-top: 4px; }
+  .lc-input { display: flex; gap: 8px; align-items: stretch; }
+  .lc-input textarea { flex: 1; font-family: inherit; font-size: 14px; }
+  .lc-input .lc-btns { display: flex; flex-direction: column; gap: 6px; justify-content: flex-end; }
   .llm-unk-tools button { font-size: 12px; padding: 2px 8px; }
   .llm-inline { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
   .lp-item { display: flex; gap: 6px; align-items: start; margin-bottom: 4px; }
@@ -134,6 +155,7 @@
     <button data-tab="gallery">ギャラリー</button>
   </div>
   <span id="status">接続中...</span>
+  <button class="ghost" id="restartBtn" style="display:none;font-size:12px;padding:3px 8px;margin-left:8px" title="server.py を再起動する（コード・辞書の変更を読み直す）。start_editor.bat から起動したときだけ使える。生成キューは消える">🔄 再起動</button>
 </header>
 
 <div id="welcome">
@@ -180,6 +202,7 @@
         <input type="checkbox" id="rSpectrum" checked style="width:16px;height:16px"> <span class="hint">有効</span>
       </span>
     </div>
+    <div data-model-box style="flex:0 0 260px;display:none"><label title="このレシピの生成に使うモデル (レシピに保存)。テンプレのまま = ComfyUI テンプレのモデル">モデル</label><select id="rModel" style="width:100%"></select></div>
   </div>
   <div class="total-bar">
     <span>合計 <span class="num" id="rTotal">0</span> 枚</span>
@@ -329,6 +352,8 @@
       <button data-llm-kind="situation" title="キャラ・服装・状況の説明から、シチュエーション（base / variations / 既定の表情・サイズ）を作る">🎬 シチュを作る</button>
       <button data-llm-kind="character" title="作品名とキャラ名から、外見タグ・服装パターン・説明を作る">👤 キャラを作る</button>
       <button data-llm-kind="outfit" title="登録済みキャラに足す服装パターンを作る">👗 服装を作る</button>
+      <span class="llm-kinds-sep"></span>
+      <button id="llmChatBtn" title="LLM と自由に会話する（タグの相談・言い回しの相談など）。接続先・モデルは ⚙ と同じ">💬 チャット</button>
     </div>
     <span style="margin-left:auto"></span>
     <span id="llmConnBadge" class="hint" title="クリックで接続の設定を開く">LLM: 未確認</span>
@@ -344,8 +369,30 @@
     </div>
     <div class="detail-pane" id="llmDetail"></div>
   </div>
+  <div class="split llm-split" id="llmChatView" style="display:none">
+    <div class="list-pane">
+      <button class="primary" id="lcNew" title="新しい会話を始める（今の会話の「前提」を引き継ぐ）">＋ 新しい会話</button>
+      <div class="item-list" id="lcList"></div>
+    </div>
+    <div class="lc-main">
+      <div class="lc-head">
+        <input type="text" id="lcTitle" placeholder="会話のタイトル（空なら最初の発言から付ける）">
+        <button class="ghost" id="lcSysBtn" title="会話の前提（システムプロンプト）。この会話の全発言の前に LLM に渡す">🧭 前提</button>
+        <button class="danger" id="lcDel" title="この会話を削除">削除</button>
+      </div>
+      <textarea id="lcSystem" rows="3" style="display:none" placeholder="会話の前提（システムプロンプト）。例: あなたは Danbooru タグに詳しいアシスタントです。答えは日本語で、タグは英語の小文字・カンマ区切りで示してください。空なら前提なし"></textarea>
+      <div class="lc-log" id="lcLog"></div>
+      <div class="lc-input">
+        <textarea id="lcInput" rows="3" placeholder="メッセージ（Ctrl+Enter で送信）"></textarea>
+        <div class="lc-btns">
+          <button class="primary" id="lcSend">送信</button>
+          <button class="danger" id="lcStop" style="display:none" title="応答を止める（ここまでの返答は残す）">■ 停止</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <div id="llmSettingsView" class="llm-settings" style="display:none">
-    <div class="toolbar" style="margin-bottom:10px"><button class="ghost" id="llmSettingsBack">← 依頼に戻る</button></div>
+    <div class="toolbar" style="margin-bottom:10px"><button class="ghost" id="llmSettingsBack">← 戻る</button></div>
     <section class="llm-step">
       <h4>🔌 接続</h4>
       <div class="toolbar" style="margin:6px 0">
@@ -435,6 +482,7 @@
           <input type="checkbox" id="frSpectrum" checked style="width:16px;height:16px"> <span class="hint">有効</span>
         </span>
       </div>
+      <div data-model-box style="flex:0 0 260px;display:none"><label title="フリー生成と LLM作成の画像生成に使うモデル (このブラウザに記憶)。テンプレのまま = ComfyUI テンプレのモデル">モデル</label><select id="frModel" style="width:100%"></select></div>
     </div>
     <div class="toolbar" style="margin-top:12px">
       <button class="primary" id="frGenerate" title="生成中なら順番待ちのキューに積まれます（Ctrl+Enter）">▶ 生成キューに追加</button>
@@ -503,6 +551,7 @@ let settings = null, characters = [], situations = [], faces = [], styles = [];
 let llmRequests = [];        // llm_requests.json: LLM作成タブの依頼行
 let llmPrompts = { systems: [], instructions: [] };   // llm_prompts.json: 登録したシステムプロンプト / 指示
 let llmHistory = [];         // llm_history.json: 送信した指示の履歴 (サーバーが追記、新しい順)
+let llmChats = [];           // llm_chats.json: 💬 チャットの会話 [{id, title, system, messages[{role, content, think?, model?, error?}], updatedAt}] (最近使った順)
 let tagPrompts = {}, tagNegatives = {};   // situations.json 付随: タグ共通の追加プロンプト/ネガティブ
 let recipes = {};            // name(拡張子なし) -> object
 let curRecipeName = null;
@@ -528,6 +577,7 @@ async function loadAll() {
   faces = (await api.get('/api/data/faces')).faces;
   try { styles = (await api.get('/api/data/styles')).styles || []; } catch { styles = []; }
   try { llmRequests = (await api.get('/api/data/llm_requests')).requests || []; } catch { llmRequests = []; }
+  try { llmChats = (await api.get('/api/data/llm_chats')).chats || []; } catch { llmChats = []; }
   try { const lp = await api.get('/api/data/llm_prompts'); llmPrompts = { systems: lp.systems || [], instructions: lp.instructions || [] }; } catch { }
   await loadLlmHistory();
   $('llmUseOpenRouter').checked = (settings.llm || {}).provider === 'openrouter';
@@ -554,7 +604,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
       $('setJson').value = JSON.stringify(settings, null, 2);
       $('setHint').textContent = 'ディスクから再読込しました';
       $('setHint').className = 'hint';
-      renderSituList(); refreshRecipeTab(); refreshNegPresetSelects();
+      renderSituList(); refreshRecipeTab(); refreshNegPresetSelects(); loadModels();   // テンプレ・backend の変更を反映
     } catch (e) { $('setHint').textContent = '再読込エラー: ' + e.message; $('setHint').className = 'hint error'; }
   }
   else if (b.dataset.tab === 'situations') { renderSituList(); if (curSitu) renderSituDetail(); if ($('sTagPromptPanel').style.display !== 'none') renderTagPromptPanel(); }
@@ -1085,6 +1135,7 @@ function selectRecipe(name) {
   $('rSeed').value = (r.seed ?? -1);
   $('rHires').checked = !!r.hiresFix;
   $('rSpectrum').checked = (r.spectrum ?? true);   // 未指定は有効
+  fillModelSelect($('rModel'), r.model);
   syncSeedUi();
   renderSteps();
 }
@@ -1155,9 +1206,12 @@ function saveRecipeForm() {
   r.seed = Number.isFinite(seed) ? seed : -1;
   r.hiresFix = $('rHires').checked;
   r.spectrum = $('rSpectrum').checked;
+  if (modelList && modelList.supported) {   // 一覧が取れていないときは触らない (保存済みの値を消さない)
+    if ($('rModel').value) r.model = $('rModel').value; else delete r.model;
+  }
   syncSeedUi();
 }
-['rTitle','rChar','rNeg','rSeedMode','rSeed','rHires','rSpectrum'].forEach(id => $(id).addEventListener('change', () => { saveRecipeForm(); renderSteps(); }));
+['rTitle','rChar','rNeg','rSeedMode','rSeed','rHires','rSpectrum','rModel'].forEach(id => $(id).addEventListener('change', () => { saveRecipeForm(); renderSteps(); }));
 $('rSeedDice').onclick = () => { $('rSeed').value = Math.floor(Math.random() * 2 ** 32); saveRecipeForm(); renderSteps(); };
 
 // variationFaces は variations の index をキーにした行別上書きなので、
@@ -1503,6 +1557,13 @@ const HELP = {
         </ol>
       </li>
       <li>依頼は <code>data/llm_requests.json</code> に自動保存され、再読込しても残ります。⧉ 複製で同じ入力の新しい依頼を作れます</li>
+    </ul>
+    <h3>💬 チャット</h3>
+    <ul>
+      <li>依頼とは別に、LLM と自由に会話できます（タグの相談・シチュの案出し・英訳など）。Ctrl+Enter で送信、■ 停止で途中まで残して止める</li>
+      <li><b>🧭 前提</b>: その会話のシステムプロンプト。＋ 新しい会話は今の会話の前提を引き継ぐ</li>
+      <li>返答の <b>🧪 フリーへ</b> でフリータブのプロンプト欄に入れる（返答の一部を選択してから押すとそこだけ）。<b>↻ 作り直す</b> / <b>✎ 書き直す</b> で会話をやり直せる</li>
+      <li>接続先・モデルは依頼と同じ（⚙）。温度・最大トークンは settings の <code>llm.chat</code>（<code>temperature</code> / <code>maxTokens</code>）で会話用に上書きでき、無ければ <code>llm</code> と同じ。ローカルLLM のときは画像生成と GPU を譲り合います。会話は <code>data/llm_chats.json</code> に保存</li>
     </ul>
     <h3>⚙ ルール・指示・接続</h3>
     <ul>
@@ -1896,6 +1957,68 @@ $('testClear').onclick = () => { $('testResults').innerHTML = ''; $('testStatus'
 // 画面リロード時に実行中ジョブがあれば進捗表示を再開
 api.get('/api/progress').then(p => { if (p.running) pollProgress(); }).catch(() => {});
 
+// ----- 🔄 再起動: POST /api/restart → 起動し直したサーバー (startedAt が変わる) に応答が戻ったら画面を読み直す
+api.get('/api/ping').then(p => { if (p.canRestart) $('restartBtn').style.display = ''; }).catch(() => {});
+async function restartServer() {
+  if (!confirm('サーバーを再起動しますか？\n保存していない入力は消えます。')) return;
+  const btn = $('restartBtn');
+  let before;
+  try { before = (await api.get('/api/ping')).startedAt; } catch { alert('サーバーに接続できません'); return; }
+  const post = force => fetch('/api/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force }) });
+  try {
+    let r = await post(false);
+    if (r.status === 409) {
+      const msg = (await r.json().catch(() => ({}))).detail || '処理中';
+      if (!confirm(`${msg}\n止めて再起動しますか？（生成キューは消えます）`)) return;
+      r = await post(true);
+    }
+    if (!r.ok) { alert('再起動できません: ' + ((await r.json().catch(() => ({}))).detail || r.status)); return; }
+  } catch (e) { alert('再起動できません: ' + e.message); return; }
+  btn.disabled = true;
+  $('status').textContent = '再起動中…';
+  const t0 = Date.now();
+  while (Date.now() - t0 < 60000) {
+    await new Promise(res => setTimeout(res, 1000));
+    try { const p = await api.get('/api/ping'); if (p.startedAt !== before) { location.reload(); return; } } catch {}
+  }
+  btn.disabled = false;
+  $('status').textContent = '再起動後のサーバーに接続できません（コンソールを確認）';
+}
+$('restartBtn').onclick = restartServer;
+
+// ----- モデル選択 (comfyui のみ): レシピタブ (rModel → recipe.model) とフリータブ (frModel → localStorage。
+// LLM作成の画像生成もこれを使う) に置く。空 = テンプレのモデルのまま。生成 API には body.model で送る
+const modelLabel = m => String(m || '').replace(/\.(safetensors|ckpt|pt|pth|bin|gguf)$/i, '');
+const FR_MODEL_KEY = 'situEditor.frModel';
+let modelList = null;   // GET /api/models の結果
+function fillModelSelect(sel, value) {
+  const box = sel.closest('[data-model-box]');
+  if (!modelList || !modelList.supported) { if (box) box.style.display = 'none'; sel.innerHTML = '<option value=""></option>'; sel.value = ''; return; }
+  const r = modelList, v = value || '';
+  const tpl = r.templateDefault ? `テンプレのまま (${modelLabel(r.templateDefault)})` : 'テンプレのまま';
+  const opts = [`<option value="">${escHtml(tpl)}</option>`];
+  if (v && !r.models.includes(v)) opts.push(`<option value="${escHtml(v)}">⚠ ${escHtml(modelLabel(v))} (ComfyUI に無い)</option>`);
+  opts.push(...r.models.map(m => `<option value="${escHtml(m)}">${escHtml(modelLabel(m))}</option>`));
+  sel.innerHTML = opts.join('');
+  sel.value = v;
+  sel.title = v || r.templateDefault || '';
+  if (box) box.style.display = '';
+}
+function refreshModelSelects() {
+  fillModelSelect($('rModel'), (recipes[curRecipeName] || {}).model);
+  let fr = ''; try { fr = localStorage.getItem(FR_MODEL_KEY) || ''; } catch { }
+  fillModelSelect($('frModel'), fr);
+}
+async function loadModels() {
+  try { modelList = await api.get('/api/models'); } catch { modelList = null; }
+  refreshModelSelects();
+}
+$('frModel').addEventListener('change', () => {
+  try { localStorage.setItem(FR_MODEL_KEY, $('frModel').value); } catch { }
+  $('frModel').title = $('frModel').value;
+});
+loadModels();
+
 // ============================================================
 // タグ補完 (tagcomplete の辞書をサーバー経由で検索)
 // 対象: class="tagcomp" の textarea / input
@@ -1934,10 +2057,14 @@ function tcFormat(tag) {
 const tcCount = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 
 function tcRender() {
+  const dim = s => ` <span style="color:var(--fg-dim);font-size:11px">${s}</span>`;
   TC.box.innerHTML = TC.items.map((it, i) =>
     `<div data-i="${i}" style="padding:4px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:14px;${i === TC.sel ? 'background:var(--accent2);color:#fff' : ''}">
-       <span>${it.tag}${it.jp ? ` <span style="color:var(--fg-dim);font-size:11px">${it.jp.split(',')[0]}</span>` : ''}</span>
-       <span style="color:var(--fg-dim);font-size:11px">${tcCount(it.count)}</span></div>`).join('');
+       ${it.lora
+         ? `<span style="min-width:0"${it.notes ? ` title="${escHtml(it.notes)}"` : ''}>${escHtml(it.lora)}${it.folder ? dim(escHtml(it.folder)) : ''}${it.activation
+             ? `<div title="${escHtml(it.activation)}" style="font-size:11px;white-space:normal;max-width:520px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:${i === TC.sel ? '#fff' : '#b9d4a3'}">${escHtml(it.activation)}</div>` : ''}</span>
+            <span style="color:var(--fg-dim);font-size:11px;white-space:nowrap">${it.weight ? it.weight + ' / ' : ''}LoRA</span>`
+         : `<span>${it.tag}${it.jp ? dim(it.jp.split(',')[0]) : ''}</span><span style="color:var(--fg-dim);font-size:11px">${tcCount(it.count)}</span>`}</div>`).join('');
   TC.box.querySelectorAll('[data-i]').forEach(d => {
     d.onmousedown = e => { e.preventDefault(); TC.sel = +d.dataset.i; tcAccept(); };
   });
@@ -1965,8 +2092,40 @@ function tcPosition(el) {
   TC.box.style.top = Math.min(y, window.innerHeight - 330) + 'px';
 }
 
+// LoRA 補完: キャレットの前が "<名前" / "<lora:名前" (閉じ > と重みの : がまだ無い) なら /api/loras を引く。
+// 名前には括弧や空白が入るので、通常のタグのトークン区切り (tcToken) は使わない
+function tcLoraToken(el) {
+  const pos = el.selectionStart ?? el.value.length;
+  const m = el.value.slice(0, pos).match(/<(lora:)?([^<>:,\n]*)$/i);
+  if (!m || (!m[1] && !m[2].trim())) return null;   // "<" だけ (顔文字 >_< など) では出さない
+  return { start: pos - m[0].length, end: pos, text: m[2].trim() };
+}
+
+function tcLoraQuery(el, tok) {
+  const before = el.value.slice(0, tok.end);
+  TC.timer = setTimeout(async () => {
+    try {
+      const list = await api.get(`/api/loras?q=${encodeURIComponent(tok.text)}&limit=20`);
+      if (document.activeElement !== el || (el.selectionStart ?? el.value.length) !== tok.end
+          || el.value.slice(0, tok.end) !== before) return;
+      if (!list.length) { tcHide(); return; }
+      // activation text が "a || b" (Civitai の trained words を衣装ごとに並べたもの) なら区切りごとに別の候補にする
+      TC.items = list.flatMap(x => {
+        const acts = (x.activation || '').split('||').map(s => s.trim().replace(/^,+|,+$/g, '').trim()).filter(Boolean);
+        return (acts.length ? acts : [undefined]).map(a =>
+          ({ lora: x.name, folder: x.folder, activation: a, weight: x.weight, notes: x.notes, start: tok.start }));
+      });
+      TC.sel = 0; TC.target = el;
+      TC.tokenStart = tok.start; TC.tokenEnd = tok.end;
+      tcRender(); tcPosition(el);
+    } catch (e) { tcHide(); }
+  }, 150);
+}
+
 function tcQuery(el) {
   clearTimeout(TC.timer);
+  const lt = tcLoraToken(el);
+  if (lt) { tcLoraQuery(el, lt); return; }
   const tok = tcToken(el);
   const minLen = q => /[^\x00-\x7F]/.test(q) ? 1 : 2;
   const cands = tcCandidates(tok).filter(c => c.text.length >= minLen(c.text));
@@ -2001,6 +2160,23 @@ function tcAccept() {
   const el = TC.target, it = TC.items[TC.sel];
   if (!el || !it) { tcHide(); return; }
   const v = el.value;
+  if (it.lora) {
+    // 既存の <lora:旧名:0.8> の途中で選び直したときは閉じ > まで置き換え、重みは引き継ぐ
+    // 新しく入れるときの重みは LoRA の json の preferred weight (無ければ 1)
+    // json の activation text はタグの直後に入れる (同じ文がもう欄にあれば入れない)
+    const rest = v.slice(TC.tokenEnd).match(/^[^<>,\n]*>/);
+    const w = rest?.[0].match(/:(-?[\d.]+)(?::[^>]*)?>$/)?.[1] ?? (it.weight || 1);
+    const end = TC.tokenEnd + (rest ? rest[0].length : 0);
+    const act = it.activation && !v.includes(it.activation) ? ', ' + it.activation : '';
+    const sep = /^\s*,/.test(v.slice(end)) ? '' : ', ';
+    const ins = `<lora:${it.lora}:${w}>` + act + sep;
+    el.value = v.slice(0, TC.tokenStart) + ins + v.slice(end);
+    const np = TC.tokenStart + ins.length;
+    el.setSelectionRange(np, np);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    tcHide(); el.focus();
+    return;
+  }
   const start = it.start ?? TC.tokenStart;
   const leading = v.slice(start, TC.tokenEnd).match(/^\s*/)[0];
   const ins = leading + tcFormat(it.tag) + ', ';
@@ -2355,8 +2531,10 @@ function renderLlmList() {
   $('llmGenAll').style.display = llmKind === 'situation' ? '' : 'none';
 }
 function renderLlmTab() {
-  document.querySelectorAll('[data-llm-kind]').forEach(b => b.classList.toggle('sel', b.dataset.llmKind === llmKind));
+  document.querySelectorAll('[data-llm-kind]').forEach(b => b.classList.toggle('sel', !llmChatMode && b.dataset.llmKind === llmKind));
+  $('llmChatBtn').classList.toggle('sel', llmChatMode);
   renderLlmList(); renderLlmDetail(); renderLlmBadge();
+  if (llmChatMode) renderLlmChat();
 }
 // 1件の状態が変わったとき: 一覧を更新し、それを表示中なら右側も描き直す
 function llmRefresh(req) {
@@ -2382,17 +2560,223 @@ function llmNewRequest() {
 }
 $('llmNew').onclick = llmNewRequest;
 $('llmHideRegistered').onchange = () => { renderLlmList(); renderLlmDetail(); };
-document.querySelectorAll('[data-llm-kind]').forEach(b => b.onclick = () => { llmKind = b.dataset.llmKind; toggleLlmSettings(false); renderLlmTab(); });
-// 「⚙ ルール・指示・接続」画面の開閉
+document.querySelectorAll('[data-llm-kind]').forEach(b => b.onclick = () => { llmKind = b.dataset.llmKind; llmChatMode = false; toggleLlmSettings(false); renderLlmTab(); });
+$('llmChatBtn').onclick = () => { llmChatMode = true; toggleLlmSettings(false); renderLlmTab(); $('lcInput').focus(); };
+// 「⚙ ルール・指示・接続」画面の開閉 (閉じると依頼画面かチャット画面に戻る)
 function toggleLlmSettings(on) {
-  $('llmMain').style.display = on ? 'none' : '';
+  $('llmMain').style.display = on || llmChatMode ? 'none' : '';
+  $('llmChatView').style.display = !on && llmChatMode ? '' : 'none';
   $('llmSettingsView').style.display = on ? '' : 'none';
   if (on) { $('lpKind').value = llmKind; renderLlmPromptMgr(); }
+  else if (llmChatMode) renderLlmChat();
   else renderLlmDetail();   // ルールの増減を ① に反映
 }
 $('llmSettingsBtn').onclick = () => toggleLlmSettings($('llmSettingsView').style.display === 'none');
 $('llmConnBadge').onclick = () => toggleLlmSettings(true);
 $('llmSettingsBack').onclick = () => toggleLlmSettings(false);
+
+// ----- 💬 チャット (自由会話)
+// POST /api/llm/chat に会話全体を送り、NDJSON のストリーム ({wait} / {model} / {text} / {think} / {done} / {error}) を受けて表示する。
+// 接続先・モデルは依頼と同じ (⚙ の OpenRouter チェック・モデル選択)。ローカルLLMなら画像生成と GPU を譲り合う (サーバーの GPU_GATE)
+let llmChatMode = false;   // LLM タブでチャット画面を出しているか
+let lcSel = '';            // 選択中の会話 id
+let lcBusy = null;         // 応答待ちの {chat, msg, ctrl}
+let lcSaveTimer = null;
+const lcSelected = () => llmChats.find(c => c.id === lcSel) || null;
+function persistLlmChats() {
+  clearTimeout(lcSaveTimer);
+  lcSaveTimer = setTimeout(() => api.put('/api/data/llm_chats', { chats: llmChats })
+    .catch(e => status('llm_chats.json 保存エラー: ' + e.message)), 400);
+}
+function lcNewChat(system = '') {
+  const c = { id: llmUid('c_'), title: '', system, messages: [], updatedAt: new Date().toISOString() };
+  llmChats.unshift(c); lcSel = c.id; persistLlmChats();
+  return c;
+}
+// 本文中の <think>…</think> (閉じていない書きかけも) を思考として分ける
+function lcSplitThink(text) {
+  let think = '';
+  const body = String(text || '').replace(/<think>([\s\S]*?)(<\/think>|$)/g, (_, t) => { think += t; return ''; });
+  return { think: think.trim(), body: body.replace(/^\s+/, '') };
+}
+const lcStripThink = text => lcSplitThink(text).body;
+function lcTitleOf(c) {
+  return c.title || llmShort(c.messages.find(m => m.role === 'user')?.content || '', 30) || '（新しい会話）';
+}
+function renderLlmChatList() {
+  $('lcList').innerHTML = llmChats.length ? llmChats.map(c => `
+    <div class="llm-li ${c.id === lcSel ? 'sel' : ''}" data-chat="${escHtml(c.id)}">
+      <span class="llm-li-title">${lcBusy?.chat === c ? '⏳ ' : ''}${escHtml(lcTitleOf(c))}</span>
+      <span class="llm-li-sub">${c.messages.length} 件 · ${c.updatedAt ? escHtml(new Date(c.updatedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) : ''}</span>
+    </div>`).join('') : '<div class="hint" style="cursor:default">（まだ会話がありません）</div>';
+  $('lcList').querySelectorAll('[data-chat]').forEach(el => el.onclick = () => {
+    if (lcSel === el.dataset.chat) return;
+    lcSel = el.dataset.chat; renderLlmChat();
+  });
+}
+function lcMsgHtml(m, i, c) {
+  const busy = lcBusy?.msg === m;
+  const sp = lcSplitThink(m.content);
+  const think = [m.think, sp.think].filter(Boolean).join('\n');
+  const isLastAns = m.role === 'assistant' && i === c.messages.length - 1;
+  let meta = '';
+  if (!busy) {
+    const btns = [];
+    if (sp.body) btns.push('<button class="ghost" data-lc="copy" title="この発言をクリップボードにコピー">📋 コピー</button>');
+    if (m.role === 'assistant' && sp.body) btns.push('<button class="ghost" data-lc="free" title="この返答をフリータブのプロンプト欄に入れて切り替える（選択中の文字があればそこだけ）">🧪 フリーへ</button>');
+    if (isLastAns) btns.push('<button class="ghost" data-lc="retry" title="この返答を消して、同じ会話でもう一度答えさせる">↻ 作り直す</button>');
+    if (m.role === 'user') btns.push('<button class="ghost" data-lc="edit" title="この発言を入力欄に戻し、ここから後ろを消す">✎ 書き直す</button>');
+    if (!lcBusy) btns.push('<button class="ghost" data-lc="del" title="この発言を消す">🗑</button>');
+    meta = `<div class="lc-meta">${m.model ? `<span>${escHtml(llmShort(m.model, 40))}</span>` : ''}${btns.join('')}</div>`;
+  }
+  const waitHtml = busy && !sp.body ? `<div class="hint">${escHtml(m.wait || (think ? '考え中…' : '応答待ち…'))}</div>` : '';
+  const note = m.finish === 'length' ? '<div class="lc-note">⚠ 最大トークン数で途切れました（settings の llm.chat.maxTokens / llm.maxTokens）</div>'
+    : m.stopped ? '<div class="lc-note">■ 途中で停止しました</div>' : '';
+  return `<div class="lc-msg ${m.role}" data-i="${i}">
+    ${think ? `<details class="lc-think"${busy && !sp.body ? ' open' : ''}><summary>💭 思考${busy && !sp.body ? '中…' : ''}</summary><div>${escHtml(think)}</div></details>` : ''}
+    ${waitHtml}<div class="lc-body">${escHtml(sp.body)}</div>
+    ${m.error ? `<div class="lc-err">✕ ${escHtml(m.error)}</div>` : ''}${note}${meta}</div>`;
+}
+function renderLlmChatLog(keepScroll) {
+  const c = lcSelected(), log = $('lcLog');
+  if (!c) { log.innerHTML = ''; return; }
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.innerHTML = c.messages.length ? c.messages.map((m, i) => lcMsgHtml(m, i, c)).join('')
+    : '<div class="hint" style="text-align:center;margin-top:40px">下の欄に話しかけてください。タグの相談、シチュの案出し、英訳など何でも。<br>接続先・モデルは右上（⚙ ルール・指示・接続）と同じです</div>';
+  if (!keepScroll || atBottom) log.scrollTop = log.scrollHeight;
+}
+// 応答中は最後の発言だけ描き直す (全体を描き直すと選択やスクロールが飛ぶ)
+function lcUpdateStreaming() {
+  const b = lcBusy; if (!b || b.chat !== lcSelected()) return;
+  const i = b.chat.messages.indexOf(b.msg), el = $('lcLog').querySelector(`.lc-msg[data-i="${i}"]`);
+  if (!el) return renderLlmChatLog(true);
+  const log = $('lcLog'), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const thinkOpen = el.querySelector('.lc-think')?.open;
+  el.outerHTML = lcMsgHtml(b.msg, i, b.chat);
+  const t = $('lcLog').querySelector(`.lc-msg[data-i="${i}"] .lc-think`);
+  if (t && thinkOpen != null) t.open = thinkOpen;
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+function renderLlmChat() {
+  if (!lcSelected()) lcSel = llmChats[0]?.id || '';
+  renderLlmChatList();
+  const c = lcSelected();
+  $('lcTitle').value = c?.title || '';
+  $('lcTitle').placeholder = c ? lcTitleOf(c) + '（空なら最初の発言から付ける）' : '会話のタイトル';
+  $('lcSystem').value = c?.system || '';
+  $('lcSysBtn').textContent = c?.system ? '🧭 前提 ✓' : '🧭 前提';
+  ['lcTitle', 'lcDel', 'lcSysBtn'].forEach(id => $(id).disabled = !c);
+  const busyHere = !!lcBusy;
+  $('lcSend').style.display = busyHere ? 'none' : '';
+  $('lcStop').style.display = busyHere ? '' : 'none';
+  renderLlmChatLog(false);
+}
+async function lcAsk(c) {
+  const msgs = c.messages.filter(m => !m.error || m.content)
+    .map(m => ({ role: m.role, content: m.role === 'assistant' ? lcStripThink(m.content) : m.content }))
+    .filter(m => m.content.trim());
+  const ans = { role: 'assistant', content: '', think: '', model: '' };
+  c.messages.push(ans);
+  c.updatedAt = new Date().toISOString();
+  llmChats = [c, ...llmChats.filter(x => x !== c)];   // 最近使った会話を上に
+  const ctrl = new AbortController();
+  lcBusy = { chat: c, msg: ans, ctrl };
+  renderLlmChat();
+  try {
+    const r = await fetch('/api/llm/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+      body: JSON.stringify({ messages: msgs, system: c.system || '', provider: llmProvider(), model: $('llmModel').value || undefined }),
+    });
+    if (!r.ok) throw new Error(errText(new Error(await r.text())));
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '', last = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let k;
+      while ((k = buf.indexOf('\n')) >= 0) {
+        const ln = buf.slice(0, k).trim(); buf = buf.slice(k + 1);
+        if (!ln) continue;
+        const ev = JSON.parse(ln);
+        if (ev.wait) ans.wait = ev.wait;
+        if (ev.model) { ans.model = ev.model; delete ans.wait; }
+        if (ev.text) ans.content += ev.text;
+        if (ev.think) ans.think += ev.think;
+        if (ev.done) ans.finish = ev.finish || '';
+        if (ev.error) ans.error = ev.error;
+      }
+      if (performance.now() - last > 50) { last = performance.now(); lcUpdateStreaming(); }
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') ans.stopped = true;
+    else ans.error = e.message || String(e);
+  } finally {
+    delete ans.wait;
+    if (!ans.think) delete ans.think;
+    if (!ans.finish) delete ans.finish;
+    lcBusy = null;
+    persistLlmChats();
+    if ($('tab-llm').classList.contains('active') && llmChatMode) renderLlmChat();
+  }
+}
+function lcSend() {
+  if (lcBusy) return;
+  const text = $('lcInput').value.trim();
+  if (!text) { $('lcInput').focus(); return; }
+  const c = lcSelected() || lcNewChat();
+  c.messages.push({ role: 'user', content: text });
+  $('lcInput').value = '';
+  lcAsk(c);
+}
+$('lcSend').onclick = lcSend;
+$('lcStop').onclick = () => lcBusy?.ctrl.abort();
+$('lcInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); lcSend(); }
+});
+$('lcNew').onclick = () => {
+  const cur = lcSelected();
+  if (cur && !cur.messages.length) { $('lcInput').focus(); return; }   // 空の会話は使い回す
+  lcNewChat(cur?.system || ''); renderLlmChat(); $('lcInput').focus();
+};
+$('lcTitle').oninput = () => { const c = lcSelected(); if (!c) return; c.title = $('lcTitle').value.trim(); persistLlmChats(); renderLlmChatList(); };
+$('lcSysBtn').onclick = () => { const t = $('lcSystem'); t.style.display = t.style.display === 'none' ? '' : 'none'; if (t.style.display === '') t.focus(); };
+$('lcSystem').oninput = () => {
+  const c = lcSelected(); if (!c) return;
+  c.system = $('lcSystem').value; persistLlmChats();
+  $('lcSysBtn').textContent = c.system.trim() ? '🧭 前提 ✓' : '🧭 前提';
+};
+$('lcDel').onclick = () => {
+  const c = lcSelected(); if (!c) return;
+  if (lcBusy?.chat === c) { alert('応答中の会話は削除できません（■ 停止してから）'); return; }
+  if (c.messages.length && !confirm(`会話「${lcTitleOf(c)}」（${c.messages.length} 件）を削除しますか？`)) return;
+  llmChats = llmChats.filter(x => x !== c); lcSel = ''; persistLlmChats(); renderLlmChat();
+};
+$('lcLog').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-lc]'); if (!btn) return;
+  const c = lcSelected(), i = +btn.closest('.lc-msg').dataset.i, m = c?.messages[i];
+  if (!m) return;
+  const act = btn.dataset.lc, body = lcStripThink(m.content);
+  if (act === 'copy') {
+    try { await navigator.clipboard.writeText(body); status('コピーしました'); } catch (err) { status('コピーできません: ' + err.message); }
+  } else if (act === 'free') {
+    const sel = String(window.getSelection() || '').trim();
+    $('frPrompt').value = sel && body.includes(sel) ? sel : body;
+    document.querySelector('.tabs button[data-tab="free"]').click();
+    status('チャットの返答をフリータブのプロンプトに入れました');
+  } else if (act === 'retry') {
+    if (lcBusy) return;
+    c.messages.splice(i); persistLlmChats();
+    if (c.messages.at(-1)?.role === 'user') lcAsk(c); else renderLlmChat();
+  } else if (act === 'edit') {
+    if (lcBusy) return;
+    if (c.messages.length > i + 1 && !confirm('この発言から後ろを消して、入力欄に戻します。よろしいですか？')) return;
+    $('lcInput').value = m.content; c.messages.splice(i); persistLlmChats(); renderLlmChat(); $('lcInput').focus();
+  } else if (act === 'del') {
+    if (lcBusy) return;
+    c.messages.splice(i, 1); persistLlmChats(); renderLlmChat();
+  }
+});
 
 $('llmGenAll').onclick = () => {
   const reqs = llmRequests.filter(r => r.kind === 'situation' && r.status === 'done' && r.result);
@@ -2501,9 +2885,9 @@ function collectLlmResult(el, req) {
     r.outfits = outfits; r.outfitNotes = notes;
   }
 }
-// ----- ⚠ 辞書に無いタグの対処: 候補で差し替え / 辞書で探して差し替え / 消す / このまま (警告だけ消す)
+// ----- ⚠ 辞書に無いタグの対処: 候補で差し替え / 辞書で探して差し替え / 消す / このまま (警告だけ消す) / 辞書に追加
 // 書き換えは結果のタグ欄 (キャラ: base・服装、服装: tags、シチュ: base・variations) の同じタグ全部に効く
-const llmSuggestCache = new Map();   // タグ → 近い辞書タグ [{tag, count, jp}] (/api/tags/suggest。辞書は起動中変わらない)
+const llmSuggestCache = new Map();   // タグ → 近い辞書タグ [{tag, count, jp}] (/api/tags/suggest。辞書は追加しかしないので消さない)
 function llmTagSlots(req) {
   const r = req.result, slots = [];
   if (!r) return slots;
@@ -2546,6 +2930,17 @@ function llmResolveUnknown(req, el, tag, repl) {
   el.scrollTop = sc;
   renderLlmList();
 }
+// 自前の追加辞書に登録 → ほかの依頼の同じ ⚠ も消して、この依頼は「このまま」と同じ扱い
+async function llmAddToDict(req, el, tag, btn) {
+  btn.disabled = true;
+  try {
+    const res = await api.post('/api/tags/add', { tags: [tag] });
+    const sk = (res.skipped || [])[0];
+    if (sk && sk.reason !== '辞書にある') { alert(`辞書に追加できません: ${sk.tag}（${sk.reason}）`); btn.disabled = false; return; }
+    for (const r of llmRequests) if (r !== req) r.warnings = (r.warnings || []).filter(w => !(w.level === 'unknown' && w.tag === tag));
+    llmResolveUnknown(req, el, tag, null);   // 保存 (persistLlmRequests) もここで
+  } catch (e) { alert(`辞書に追加できません: ${e.message}`); btn.disabled = false; }
+}
 const llmCandsHtml = cands => !cands ? '<span class="hint">候補を取得できませんでした</span>'
   : !cands.length ? '<span class="hint">近い候補なし</span>'
   : cands.map((c, j) => `<button class="llm-cand" data-cand="${j}" title="このタグに差し替え（${escHtml([c.jp, `${Number(c.count).toLocaleString()} 件`].filter(Boolean).join(' · '))}）">${escHtml(c.tag)}${c.jp ? `<small>${escHtml(llmShort(c.jp, 10))}</small>` : ''}</button>`).join('');
@@ -2553,7 +2948,7 @@ function llmUnknownHtml(req) {
   const list = llmUnknownTags(req);
   if (!list.length) return '';
   return `<div class="llm-unknown">
-    <div class="llm-warn unknown"><b>⚠ 辞書に無いタグ ${list.length}件</b>　<span class="hint">モデルに効かないことが多い。候補を押すと差し替え（同じタグは全部の欄で）／合う候補が無ければ「辞書で探す」に打って ↪（カンマ区切りで複数可）／要らなければ ✕ 消す／固有名など意図して使うなら「このまま」</span></div>
+    <div class="llm-warn unknown"><b>⚠ 辞書に無いタグ ${list.length}件</b>　<span class="hint">モデルに効かないことが多い。候補を押すと差し替え（同じタグは全部の欄で）／合う候補が無ければ「辞書で探す」に打って ↪（カンマ区切りで複数可）／要らなければ ✕ 消す／固有名など意図して使うなら「このまま」（この依頼だけ）か「📖 辞書に追加」（以後どの依頼でも ⚠ にしない）</span></div>
     ${list.map((u, i) => `<div class="llm-unk-row" data-unk="${i}">
       <span class="llm-unk-tag">${escHtml(u.tag)}</span><span class="hint">${escHtml(u.fields.join(' / '))}</span>
       <span class="llm-unk-cands" data-unk-cands>${llmSuggestCache.has(u.tag) ? llmCandsHtml(llmSuggestCache.get(u.tag)) : '<span class="hint">候補を探しています…</span>'}</span>
@@ -2561,7 +2956,8 @@ function llmUnknownHtml(req) {
         <input type="text" class="tagcomp" data-unk-input placeholder="辞書で探す…" title="タグを打つと辞書の候補が出る。Enter / ↪ で差し替え">
         <button class="ghost" data-unk-apply title="入力したタグに差し替え">↪</button>
         <button class="danger" data-unk-del title="このタグを結果から消す">✕ 消す</button>
-        <button class="ghost" data-unk-keep title="タグは残して警告だけ消す">このまま</button>
+        <button class="ghost" data-unk-keep title="タグは残して、この依頼の警告だけ消す">このまま</button>
+        <button class="ghost" data-unk-dict title="タグは残して自前の追加辞書 (data/user_tags.csv) に登録する。すぐ反映され、以後は ⚠ にならずタグ補完にも出る（ほかの依頼の同じ ⚠ も消す）">📖 辞書に追加</button>
       </span>
     </div>`).join('')}</div>`;
 }
@@ -2582,6 +2978,7 @@ function llmBindUnknown(el, req) {
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); apply(); } });
     row.querySelector('[data-unk-del]').onclick = () => llmResolveUnknown(req, el, u.tag, []);
     row.querySelector('[data-unk-keep]').onclick = () => llmResolveUnknown(req, el, u.tag, null);
+    row.querySelector('[data-unk-dict]').onclick = e => llmAddToDict(req, el, u.tag, e.currentTarget);
   });
   const missing = list.map(u => u.tag).filter(t => !llmSuggestCache.has(t));
   if (!missing.length) return;
@@ -2680,7 +3077,7 @@ function renderLlmDetail() {
       ${req.status === 'registered' ? `<div style="margin:4px 0">✔ ${escHtml(label)}「${escHtml(req.registeredId)}」として登録済み <button class="ghost" data-act="open">開く</button></div>` : ''}
       <div class="toolbar" style="margin:6px 0 0">
         ${req.result && req.status !== 'registered' ? `<button class="primary" data-act="register">📝 ${escHtml(label)}として登録</button>` : ''}
-        ${canGen ? `<button class="ghost" data-act="gen" ${req.result ? '' : 'disabled'} title="結果のプロンプトでフリー生成キューに積む${kind === 'situation' ? '（variations を上から順に全コマ。' : '（'}サイズは結果の既定、steps/同時生成/Hires/Spectrum はフリータブの値）">🎨 画像を生成</button>
+        ${canGen ? `<button class="ghost" data-act="gen" ${req.result ? '' : 'disabled'} title="結果のプロンプトでフリー生成キューに積む${kind === 'situation' ? '（variations を上から順に全コマ。' : '（'}サイズは結果の既定、steps/同時生成/Hires/Spectrum/モデル はフリータブの値）">🎨 画像を生成</button>
         <label class="llm-inline" title="${kind === 'situation' ? '1コマ（1 variation）' : '1結果'}あたりの枚数">×<input type="number" data-gen-count value="${req.genCount || 1}" min="1" max="50" style="width:56px">枚${kind === 'situation' ? '／コマ' : ''}</label>` : ''}
         ${kind === 'situation' ? `<label class="llm-inline" title="ON: ランダムに決めた seed を全コマで共通にする（×N枚なら seed, seed+1 … を各コマで共有）。絵柄・背景がそろいやすい。seed 指定のため同時生成のまとめは効かない&#10;OFF: コマごと・1枚ごとにランダム"><input type="checkbox" data-seed-shared ${req.seedShared ? 'checked' : ''} style="width:16px;height:16px">seed 共通</label>
         <label class="llm-inline" title="① で作成し終えたら、この枚数・seed 設定でそのまま生成キューに積む（案の数が複数なら全案を作り終えてからまとめて積む）"><input type="checkbox" data-auto-gen ${req.autoGen ? 'checked' : ''} style="width:16px;height:16px">作成したら自動で生成</label>` : ''}
@@ -2745,7 +3142,7 @@ function llmApplyToFree(req) {
 const llmImageCount = req => llmFrameCount(req) * clampInt(req.genCount, 50);
 // LLM の結果をフリー生成キューへ積む。シチュは variations を上から順に全コマ、各コマ genCount 枚。
 // seedShared なら行ごとにランダムな seed S を1つ決めて全コマに送る (サーバーが i 枚目を S+i にするので各コマの i 枚目が同じ seed)。
-// steps / 同時生成 / Hires / Spectrum はフリータブの値
+// steps / 同時生成 / Hires / Spectrum / モデル はフリータブの値
 async function llmQueueGen(reqs) {
   let queued = 0, images = 0, last = null, err = '';
   outer:
@@ -2762,6 +3159,7 @@ async function llmQueueGen(reqs) {
           batchSize: parseInt($('frBatch').value, 10) || 1,
           steps: parseInt($('frSteps').value, 10) || settings.generation.steps,
           seed, hiresFix: $('frHires').checked, spectrum: $('frSpectrum').checked,
+          model: $('frModel').value,
         });
       } catch (e) { err = errText(e); break outer; }
       images += n; any = true;
@@ -3135,6 +3533,7 @@ $('frGenerate').onclick = async () => {
       seed: parseInt($('frSeed').value, 10) || -1,
       hiresFix: $('frHires').checked,
       spectrum: $('frSpectrum').checked,
+      model: $('frModel').value,
     });
     $('frStatus').textContent = `キューに追加しました（待機 ${r.queued} 件 / 合計 ${r.total} 枚）`;
     frPollProgress();

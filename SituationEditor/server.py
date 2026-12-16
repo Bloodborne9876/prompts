@@ -15,17 +15,19 @@ import json
 import os
 import random
 import re
+import sys
 import threading
 import time
 import webbrowser
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import requests
 import uvicorn
 from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
@@ -35,7 +37,8 @@ RECIPES_DIR = ROOT / "recipes"
 OUTPUT_DIR = ROOT / "output"
 TAGS_DIR = Path(r"C:\sd-webui-forge-neo\extensions\a1111-sd-webui-tagcomplete\tags")
 
-DATA_FILES = {"settings", "characters", "situations", "faces", "styles", "llm_requests", "llm_prompts", "llm_history"}
+DATA_FILES = {"settings", "characters", "situations", "faces", "styles", "llm_requests", "llm_prompts", "llm_history",
+              "llm_chats"}
 # ファイルが無いときに返す空の骨組み (データを消した直後でも GUI が起動できるように)
 DATA_DEFAULTS = {
     "characters": {"characters": []},
@@ -45,6 +48,7 @@ DATA_DEFAULTS = {
     "llm_requests": {"requests": []},
     "llm_prompts": {"systems": [], "instructions": []},   # LLM作成タブ: 登録したシステムプロンプト / 指示 (GUI が書く)
     "llm_history": {"history": []},                       # LLM作成タブ: 送信した指示の履歴 (サーバーが追記)
+    "llm_chats": {"chats": []},                           # LLM作成タブ: 💬 チャットの会話 (GUI が書く)
 }
 BAD_NAME = re.compile(r'[\\/:*?"<>|]|^\.|^$')
 
@@ -131,7 +135,52 @@ def load_tags():
                         TAG_CATEGORY[row[0]] = int(row[1])
                     entries.append((row[0], int(row[2]), aliases, jp_map.get(row[0], "")))
     entries.sort(key=lambda e: -e[1])
+    # 自前の追加辞書 (LLM作成タブの「📖 辞書に追加」で書く)。tagcomplete 側の CSV は更新で上書きされるので触らない
+    known = {e[0] for e in entries}
+    for name in read_user_tags():
+        if name not in known:
+            known.add(name)
+            entries.append((name, 0, [], ""))
     return entries
+
+
+USER_TAGS_FILE = DATA_DIR / "user_tags.csv"  # danbooru.csv と同じ列 (name,category,count,aliases)。count は 0
+_USER_TAGS_LOCK = threading.Lock()
+
+
+def read_user_tags() -> list:
+    if not USER_TAGS_FILE.exists():
+        return []
+    with open(USER_TAGS_FILE, encoding="utf-8", errors="replace", newline="") as f:
+        return [row[0].strip() for row in csv.reader(f) if row and row[0].strip()]
+
+
+@app.post("/api/tags/add")
+def api_tags_add(body: dict = Body(...)):
+    """タグを自前の追加辞書 (data/user_tags.csv) に足し、起動中の辞書 (TAGS) にもすぐ入れる {tags: [...]} → {added, skipped}
+    以後は ⚠ 辞書に無いタグ の判定・タグ補完・/api/tags/check に効く。LoRA・ワイルドカード・重み付きなどは足さない"""
+    added, skipped = [], []
+    with _USER_TAGS_LOCK:
+        names = tag_index()["names"]
+        new_rows = []
+        for raw in body.get("tags") or []:
+            t = normalize_tag(str(raw))
+            key = tag_dict_key(t)
+            if not t or t[0] in "<{_(" or any(c in t for c in ",:$|{}<>\n") or "__" in t:
+                skipped.append({"tag": str(raw), "reason": "タグとして足せない形"})
+            elif key in names or key in {r[0] for r in new_rows}:
+                skipped.append({"tag": t, "reason": "辞書にある"})
+            else:
+                new_rows.append([key, "0", "0", ""])
+                added.append(t)
+        if new_rows:
+            USER_TAGS_FILE.parent.mkdir(exist_ok=True)
+            with open(USER_TAGS_FILE, "a", encoding="utf-8", newline="") as f:
+                csv.writer(f).writerows(new_rows)
+            for key, *_rest in new_rows:
+                TAG_CATEGORY[key] = 0
+                TAGS.append((key, 0, [], ""))   # 件数 0 なので末尾で count 降順のまま。索引は件数が変わると作り直される
+    return {"added": added, "skipped": skipped}
 
 
 @app.post("/api/tags/exact")
@@ -164,6 +213,134 @@ def api_tags(q: str = "", limit: int = 10):
             break
     hits = (jp_hits if is_jp else pref + sub + alias)[:limit]
     return [{"tag": t, "count": c, "jp": j} for t, c, j in hits]
+
+
+# --- LoRA 名の補完 (/api/loras)。一覧は backend に合わせて ComfyUI / WebUI から取る
+_LORA_CATALOG = {"t": 0.0, "key": None, "items": []}
+LORA_CATALOG_TTL = 300   # 秒。LoRA を足したら次の取り直しで候補に出る (refresh=1 で即時)
+
+
+def lora_sidecar(path) -> dict:
+    """LoRA と同じフォルダの 同名.json (WebUI の LoRA 編集画面 / Civitai Helper の形式) から
+    activation text / preferred weight / notes を読む → {activation, weight, notes} (無いものは入れない)"""
+    if not path:
+        return {}
+    js = Path(path).with_suffix(".json")
+    if not js.is_file():
+        return {}
+    try:
+        d = json.loads(js.read_text(encoding="utf-8-sig", errors="replace"))
+    except Exception:
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    act = str(d.get("activation text") or "").strip().strip(",").strip()
+    if act:
+        out["activation"] = act
+    try:
+        w = float(d.get("preferred weight") or 0)
+        if w:
+            out["weight"] = w
+    except (TypeError, ValueError):
+        pass
+    if str(d.get("notes") or "").strip():
+        out["notes"] = str(d["notes"]).strip()
+    return out
+
+
+def lora_catalog(refresh=False) -> list:
+    """[{name, folder, file, activation?, weight?, notes?}] (name = <lora:名前> に書く stem。後ろ3つは lora_sidecar())。同じ stem はひとつにまとめる
+    ComfyUI は comfy_resolve_lora() と同じく Anima 系フォルダを優先するので、残す方もそれに合わせる"""
+    settings = load_settings()
+    backend = settings.get("backend", "webui")
+    key = (backend, settings.get("apiUrl") if backend == "webui" else (settings.get("comfy") or {}).get("comfyUrl"))
+    if not refresh and _LORA_CATALOG["key"] == key and time.time() - _LORA_CATALOG["t"] < LORA_CATALOG_TTL:
+        return _LORA_CATALOG["items"]
+    items = []
+    if backend == "comfyui":
+        cfg = comfy_cfg(settings)
+        try:   # LoRA の実フォルダ (extra_model_paths.yaml の分も入る)。json を読むためだけなので取れなくても続ける
+            r = requests.get(cfg.get("comfyUrl", "http://127.0.0.1:8188").rstrip("/") + "/internal/folder_paths", timeout=10)
+            roots = [Path(p) for p in (r.json().get("loras") or [])] if r.ok else []
+        except Exception:
+            roots = []
+        for f in comfy_lora_names(cfg, refresh=True):
+            parts = re.split(r"[\\/]", f)
+            path = next((p / f for p in roots if (p / f).is_file()), None)
+            items.append({"name": lora_stem(f), "folder": "/".join(parts[:-1]), "file": f,
+                          **lora_sidecar(path)})
+        items.sort(key=lambda it: ("anima" not in it["file"].lower(), it["file"]))
+    else:
+        r = requests.get(settings["apiUrl"].rstrip("/") + "/sdapi/v1/loras", timeout=20)
+        r.raise_for_status()
+        for x in r.json():
+            parts = re.split(r"[\\/]", x.get("path") or x["name"])
+            low = [p.lower() for p in parts]
+            base = max((i for i, p in enumerate(low) if p in ("lora", "loras")), default=len(parts) - 2)
+            items.append({"name": x["name"], "folder": "/".join(parts[base + 1:-1]), "file": x.get("path") or x["name"],
+                          **lora_sidecar(Path(x["path"]) if x.get("path") else None)})
+    seen, uniq = set(), []
+    for it in items:
+        if it["name"].lower() not in seen:
+            seen.add(it["name"].lower())
+            uniq.append(it)
+    _LORA_CATALOG.update(t=time.time(), key=key, items=uniq)
+    return uniq
+
+
+@app.get("/api/loras")
+def api_loras(q: str = "", limit: int = 20, refresh: int = 0):
+    """LoRA 名の候補。名前の前方一致 → 名前の部分一致 → フォルダ名の部分一致 → activation text の部分一致 の順。空白と _ は同じに扱う"""
+    try:
+        items = lora_catalog(bool(refresh))
+    except Exception as e:
+        raise HTTPException(502, f"LoRA 一覧を取得できません: {e}")
+    norm = lambda s: re.sub(r"[\s_]+", "_", s.lower())
+    qn = norm(q.strip())
+    if not qn:
+        return items[:limit]
+    pref, sub, folder, act = [], [], [], []
+    for it in items:
+        n = norm(it["name"])
+        if n.startswith(qn):
+            pref.append(it)
+        elif qn in n:
+            sub.append(it)
+        elif qn in norm(it["folder"]):
+            folder.append(it)
+        elif qn in norm(it.get("activation", "")):
+            act.append(it)
+    return (pref + sub + folder + act)[:limit]
+
+
+@app.get("/api/models")
+def api_models():
+    """レシピ・フリータブのモデル選択欄用 → {supported, models, templateDefault, templateHiresDefault}
+    今は comfyui バックエンドだけ対応"""
+    settings = load_settings()
+    if settings.get("backend") != "comfyui":
+        return {"supported": False, "models": [], "templateDefault": ""}
+    cfg = comfy_cfg(settings)
+
+    def default_of(hires):
+        try:
+            n, field = comfy_model_node(comfy_load_template(cfg, hires), cfg)
+            return (n["class_type"], n["inputs"].get(field)) if n else (None, "")
+        except ComfyError:
+            return None, ""
+    cls, tpl = default_of(False)
+    _, tpl_hr = default_of(True) if cfg.get("workflowHires") else (None, "")
+    if not cls:
+        return {"supported": False, "models": [], "templateDefault": "",
+                "error": "テンプレートにモデル読み込みノード (UNETLoader / CheckpointLoaderSimple) がありません"}
+    try:
+        models = comfy_model_names(cfg, cls)
+    except Exception as e:
+        raise HTTPException(502, f"ComfyUI からモデル一覧を取得できません: {e}")
+    return {"supported": True, "models": models,
+            "templateDefault": tpl if isinstance(tpl, str) else "",
+            "templateHiresDefault": tpl_hr if isinstance(tpl_hr, str) else ""}
 
 
 @app.post("/api/tags/suggest")
@@ -281,6 +458,10 @@ class GpuGate:
     def llm_holds(self) -> bool:
         with self._cv:
             return self._llm_holds()
+
+    def image_busy(self) -> bool:
+        with self._cv:
+            return self._image_busy
 
     def begin_image(self, should_abort) -> bool:
         """画像ジョブの直前に呼ぶ。LLM が使っている間は待つ。待機中に should_abort() が真になったら False"""
@@ -617,6 +798,39 @@ def comfy_find_node(wf: dict, key: str):
     return None, None
 
 
+MODEL_LOADERS = {"UNETLoader": "unet_name", "CheckpointLoaderSimple": "ckpt_name"}
+
+
+def comfy_model_node(wf: dict, cfg: dict):
+    """テンプレートのモデル読み込みノード → (ノード, 入力名)。settings.comfy.nodes.model (任意) で指定、
+    無ければ最初の UNETLoader / CheckpointLoaderSimple。見つからなければ (None, None)"""
+    key = (cfg.get("nodes") or {}).get("model")
+    _, n = comfy_find_node(wf, key) if key else (None, None)
+    if n is None:
+        n = next((x for x in wf.values() if x.get("class_type") in MODEL_LOADERS), None)
+    if n is None:
+        return None, None
+    field = MODEL_LOADERS.get(n.get("class_type")) or next((f for f in MODEL_LOADERS.values() if f in n["inputs"]), None)
+    return (n, field) if field else (None, None)
+
+
+def comfy_model_names(cfg: dict, class_type: str) -> list:
+    """ComfyUI が持っているモデル名の一覧 (ローダーの選択肢そのもの)"""
+    url = cfg.get("comfyUrl", "http://127.0.0.1:8188").rstrip("/") + f"/object_info/{class_type}"
+    r = requests.get(url, timeout=20)
+    r.raise_for_status()
+    return r.json()[class_type]["input"]["required"][MODEL_LOADERS[class_type]][0]
+
+
+def settings_with_model(settings: dict, body: dict) -> dict:
+    """生成 API の body.model (レシピ/フリータブで選んだモデル。無い・空ならテンプレのまま) を
+    settings.comfy.model に入れた settings を返す。settings.json 側の comfy.model は使わない (タブの表示と食い違うため)。
+    キューの項目は積んだ時点の settings を持つので、あとでモデルを変えても積み済みの分は変わらない"""
+    if not isinstance(settings.get("comfy"), dict):
+        return settings
+    return {**settings, "comfy": {**settings["comfy"], "model": str(body.get("model") or "")}}
+
+
 def comfy_lora_names(cfg: dict, refresh=False) -> list:
     if _LORA_NAMES["list"] is None or refresh:
         url = cfg.get("comfyUrl", "http://127.0.0.1:8188").rstrip("/") + "/object_info/LoraLoader"
@@ -626,10 +840,19 @@ def comfy_lora_names(cfg: dict, refresh=False) -> list:
     return _LORA_NAMES["list"]
 
 
+LORA_EXTS = re.compile(r"\.(safetensors|ckpt|pt|pth|bin)$", re.I)
+
+
+def lora_stem(s: str) -> str:
+    """LoRA のファイル名 (フォルダ・拡張子付きでも可) → 名前。外すのは LoRA の拡張子だけ
+    ("xxx-v1.2" の ".2" を拡張子として落とさないため)"""
+    return LORA_EXTS.sub("", re.split(r"[\\/]", s)[-1])
+
+
 def comfy_resolve_lora(cfg: dict, name: str) -> str:
     """<lora:xxx:1> の xxx → ComfyUI の LoRA 名 (サブフォルダ込み)。拡張子・フォルダ違いは無視して照合"""
     def stem(s):
-        return re.split(r"[\\/]", s)[-1].rsplit(".", 1)[0].lower()
+        return lora_stem(s).lower()
     want = stem(name)
     for attempt in range(2):
         hits = [n for n in comfy_lora_names(cfg, refresh=bool(attempt)) if stem(n) == want]
@@ -686,6 +909,15 @@ def build_comfy_workflow(job: dict, settings: dict, hires: bool = False, batch: 
                 return nid
         raise ComfyError(f"役割 '{role}' のノード {nid} ({n['class_type']}) に {fields} のどれも入力がありません")
 
+    if cfg.get("model"):   # レシピ/フリータブで選んだモデル (settings_with_model() で入る。空ならテンプレのまま)
+        mn, field = comfy_model_node(wf, cfg)
+        if mn is None:
+            raise ComfyError("モデルを差し替えるノード (UNETLoader / CheckpointLoaderSimple) がテンプレートにありません。"
+                             "settings.comfy.nodes.model を設定してください")
+        if isinstance(mn["inputs"].get(field), list):
+            raise ComfyError(f"モデル読み込みノードの '{field}' が他ノードへの接続になっています")
+        mn["inputs"][field] = cfg["model"]
+
     seed = job["seed"] if job["seed"] >= 0 else random.randrange(2 ** 32)
     prompt, loras = extract_loras(job["prompt"])
     prompt = to_impact_wildcard(prompt)
@@ -737,7 +969,7 @@ def build_comfy_workflow(job: dict, settings: dict, hires: bool = False, batch: 
         return default if isinstance(v, list) else v
 
     ks = next((x for x in wf.values() if x["class_type"] == "KSampler"), {"inputs": {}})
-    unet = next((x for x in wf.values() if x["class_type"] in ("UNETLoader", "CheckpointLoaderSimple")), {"inputs": {}})
+    unet = comfy_model_node(wf, cfg)[0] or {"inputs": {}}
     meta = {
         "seed": seed, "loras": loras, "output_id": out_id, "positive_id": node("positive")[0],
         "prompt": prompt, "negative": job["negative"],
@@ -1037,7 +1269,8 @@ def api_generate(body: dict = Body(...)):
         if not isinstance(recipe, dict):
             raise HTTPException(400, "recipe (レシピ本体) が必要です")
         mode = body.get("mode", "full")
-        settings = load_settings()
+        # モデル: body.model > recipe.model (レシピタブで選んで保存した値)。どちらも無ければテンプレのまま
+        settings = settings_with_model(load_settings(), {"model": body.get("model", recipe.get("model"))})
         characters = read_data("characters")["characters"]
         situ_data = read_data("situations")
         situations = situ_data["situations"]
@@ -1358,7 +1591,7 @@ def api_generate_free(body: dict = Body(...)):
         prompt = (body.get("prompt") or "").strip()
         if not prompt:
             raise HTTPException(400, "prompt が必要です")
-        settings = load_settings()
+        settings = settings_with_model(load_settings(), body)
         neg_name = body.get("negative") or settings.get("defaultNegative", "")
         negative = settings.get("negativePresets", {}).get(neg_name, neg_name)
         default_size = next(iter(settings["sizes"].values()))
@@ -1572,16 +1805,65 @@ class LlmClient:
             raise LlmError(f"OpenRouter {r.status_code}: {self._error_text(r)}")
         return r.json().get("data") or {}
 
+    def resolve_model(self) -> str:
+        """送信に使うモデル名。ローカルで未指定なら読み込まれている先頭のモデル"""
+        if self.model:
+            return self.model
+        if self.remote:
+            raise LlmError("OpenRouter のモデルが未指定です (設定タブの llm.openrouter.model か、LLM作成タブのモデル選択)")
+        ids = self.models()
+        if not ids:
+            raise LlmError("LLM にモデルが読み込まれていません")
+        self.model = ids[0]
+        return self.model
+
+    def chat_stream(self, messages: list, model: str):
+        """自由会話を stream で問い合わせる。("text" | "think", 断片) を順に返し、最後に ("finish", 終了理由)。
+        think は reasoning_content / reasoning で返す推論モデルの思考 (本文中の <think> は GUI 側で分ける)"""
+        body = {"model": model, "messages": messages, "stream": True,
+                "temperature": self.temperature, "max_tokens": self.max_tokens}
+        try:
+            r = requests.post(self.base + "/chat/completions", headers=self.headers, json=body,
+                              stream=True, timeout=(10, self.timeout))
+        except requests.ConnectionError:
+            hint = "ネットワークを確認してください" if self.remote else "Strata が起動しているか確認してください"
+            raise LlmError(f"LLM サーバーに接続できません ({self.base})。{hint}")
+        except requests.Timeout:
+            raise LlmError(f"LLM の応答がタイムアウトしました ({self.timeout:.0f}秒)")
+        with r:
+            if r.status_code >= 400:
+                raise LlmError(f"LLM {r.status_code}: {self._error_text(r)}")
+            finish = ""
+            try:
+                for line in r.iter_lines(decode_unicode=False):
+                    line = line.decode("utf-8", "replace").strip() if line else ""
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        obj = json.loads(data)
+                    except ValueError:
+                        continue
+                    if obj.get("error"):
+                        err = obj["error"]
+                        raise LlmError("LLM: " + (err.get("message") if isinstance(err, dict) else str(err)))
+                    ch = (obj.get("choices") or [{}])[0]
+                    delta = ch.get("delta") or {}
+                    think = delta.get("reasoning_content") or delta.get("reasoning")
+                    if think:
+                        yield "think", think
+                    if delta.get("content"):
+                        yield "text", delta["content"]
+                    finish = ch.get("finish_reason") or finish
+            except requests.RequestException as e:
+                raise LlmError(f"LLM の応答が途中で切れました: {e}")
+            yield "finish", finish
+
     def chat_json(self, messages: list, name: str, schema: dict):
         """JSON Schema で形を固定して1回問い合わせる。戻り値は (dict, 生の返答文字列, モデル名)"""
-        model = self.model
-        if not model and self.remote:
-            raise LlmError("OpenRouter のモデルが未指定です (設定タブの llm.openrouter.model か、LLM作成タブのモデル選択)")
-        if not model:
-            ids = self.models()
-            if not ids:
-                raise LlmError("LLM にモデルが読み込まれていません")
-            model = ids[0]
+        model = self.resolve_model()
         body = {
             "model": model, "messages": messages, "stream": False,
             "temperature": self.temperature, "max_tokens": self.max_tokens,
@@ -2148,6 +2430,84 @@ def api_llm_generate(body: dict = Body(...)):
     return {"draft": draft, "warnings": warnings, "raw": raw, "model": model}
 
 
+class ClosingStreamingResponse(StreamingResponse):
+    """クライアントが切断したら body_iterator を必ず閉じる StreamingResponse。
+    Starlette は切断で送信タスクを止めるだけで、yield で止まったジェネレーターは GC まで閉じない
+    (チャットの ■ 停止のあとも GPU_GATE を握ったままになり、画像生成が再開しない)"""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            aclose = getattr(self.body_iterator, "aclose", None)
+            if aclose:
+                await aclose()
+
+
+@app.post("/api/llm/chat")
+def api_llm_chat(body: dict = Body(...)):
+    """💬 チャット (自由会話)。{messages: [{role, content}], system?, provider?, model?}
+    → NDJSON のストリーム: {"wait": 文} (GPU 待ち) / {"model": 名} / {"text": 断片} / {"think": 断片}
+    / 最後に {"done": true, "finish": 終了理由} か {"error": 文}。
+    温度・最大トークンは settings.llm.chat の temperature / maxTokens で上書きできる (無ければ llm と同じ)"""
+    settings = load_settings()
+    try:
+        cfg = llm_effective_cfg(settings, body.get("provider"))
+    except LlmError as e:
+        raise HTTPException(400, str(e))
+    if body.get("model"):
+        cfg["model"] = body["model"]
+    cfg.update({k: v for k, v in ((settings.get("llm") or {}).get("chat") or {}).items()
+                if k in ("temperature", "maxTokens", "timeoutSec") and v not in (None, "")})
+    msgs = [{"role": m["role"], "content": str(m.get("content") or "")}
+            for m in (body.get("messages") or [])
+            if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+    if not msgs or msgs[-1]["role"] != "user":
+        raise HTTPException(400, "messages の最後はユーザーの発言にしてください")
+    system = str(body.get("system") or "").strip()
+    if system:
+        msgs.insert(0, {"role": "system", "content": system})
+    client = LlmClient(cfg)
+
+    def line(obj):
+        return (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+
+    def stream():
+        try:
+            model = client.resolve_model()
+            if client.remote:
+                gate = nullcontext()
+            else:
+                # 画像生成と GPU を取り合うと両方が極端に遅くなるので、実行中の画像ジョブが終わるのを待つ
+                if GPU_GATE.image_busy():
+                    yield line({"wait": "画像生成の1ジョブが終わるのを待っています…"})
+                gate = GPU_GATE.llm()
+            with gate:
+                yield line({"model": model})
+                for kind, part in client.chat_stream(msgs, model):
+                    if kind == "finish":
+                        yield line({"done": True, "finish": part})
+                    else:
+                        yield line({kind: part})
+        except LlmError as e:
+            yield line({"error": str(e)})
+
+    async def astream():
+        # 同期ジェネレーターは Starlette に任せると切断時に閉じられない。ClosingStreamingResponse が
+        # aclose したときに close して、LLM への接続と GPU_GATE を解放する
+        it = stream()
+        try:
+            while True:
+                chunk = await run_in_threadpool(next, it, None)
+                if chunk is None:
+                    break
+                yield chunk
+        finally:
+            it.close()
+
+    return ClosingStreamingResponse(astream(), media_type="application/x-ndjson")
+
+
 _LLM_REQ_LOCK = threading.Lock()
 
 
@@ -2189,6 +2549,42 @@ def api_tags_check(body: dict = Body(...)):
             "blocked": [w["tag"] for w in warnings if w["level"] == "blocked"]}
 
 
+# ---------------------------------------------------------------- 再起動 (GUI のボタン)
+# start_editor.bat が「終了コード 3 なら python server.py をやり直す」ループで起動しているときだけ使える。
+# uvicorn を止めて (処理中のリクエストは最大 3 秒待つ) 終了コード 3 で抜け、バッチが同じコンソールで起動し直す
+RESTART_EXIT_CODE = 3
+SERVER_STATE = {"uvicorn": None, "restart": False, "startedAt": time.time()}
+
+
+@app.get("/api/ping")
+def api_ping():
+    return {"pid": os.getpid(), "startedAt": SERVER_STATE["startedAt"],
+            "canRestart": os.environ.get("SITUATION_EDITOR_LAUNCHER") == "1"}
+
+
+@app.post("/api/restart")
+def api_restart(body: dict = Body(default={})):
+    """{force?} → {ok}。生成の実行中・待機中、LLM の実行中は force が無ければ 409 (キューはメモリのみで消えるため)"""
+    if os.environ.get("SITUATION_EDITOR_LAUNCHER") != "1" or SERVER_STATE["uvicorn"] is None:
+        raise HTTPException(400, "start_editor.bat から起動したときだけ再起動できます")
+    busy = []
+    if JOB["running"]:
+        busy.append(f"画像生成の実行中 ({JOB.get('label') or JOB.get('title') or ''})")
+    if GEN_QUEUE:
+        busy.append(f"生成キューの待機 {len(GEN_QUEUE)} 件")
+    if GPU_GATE._llm > 0:
+        busy.append("LLM の実行中")
+    if busy and not body.get("force"):
+        raise HTTPException(409, "、".join(busy))
+    with JOB_LOCK:
+        JOB["stop"] = True
+        GEN_QUEUE.clear()
+    SERVER_STATE["restart"] = True
+    threading.Timer(0.3, lambda: setattr(SERVER_STATE["uvicorn"], "should_exit", True)).start()
+    print("GUI から再起動を受け付けました")
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- 静的配信
 @app.get("/")
 def index():
@@ -2214,6 +2610,7 @@ def find_free_port(start: int, max_try: int = 20) -> int:
 
 def main():
     global TAGS
+    restarted = "--restarted" in sys.argv
     print("タグ辞書を読み込み中...")
     TAGS = load_tags()
     print(f"  タグ {len(TAGS)} 件")
@@ -2221,11 +2618,30 @@ def main():
         base_port = int(load_settings().get("editorPort", 7861))
     except Exception:
         base_port = 7861
-    port = find_free_port(base_port)
+    if restarted:
+        # 再起動では開いている画面がそのまま再接続するので、同じポートが空くのを少し待つ (ブラウザも開かない)
+        for _ in range(20):
+            try:
+                port = find_free_port(base_port, 1)
+                break
+            except RuntimeError:
+                time.sleep(0.5)
+        else:
+            port = find_free_port(base_port)
+    else:
+        port = find_free_port(base_port)
     if port != base_port:
         print(f"  ポート {base_port} は使用中のため {port} で起動します")
-    threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{port}/")).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    if not restarted:
+        threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{port}/")).start()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
+                                           timeout_graceful_shutdown=3))
+    SERVER_STATE["uvicorn"] = server
+    server.run()
+    if SERVER_STATE["restart"]:
+        print("再起動します...")
+        sys.stdout.flush()
+        os._exit(RESTART_EXIT_CODE)   # 生成・LLM のスレッドを待たずに抜ける (バッチが起動し直す)
 
 
 if __name__ == "__main__":

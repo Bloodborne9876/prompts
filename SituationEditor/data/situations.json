@@ -24,6 +24,79 @@
         "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-enpitsu-ja-ud-q4-k-xl",
         "createdAt": "2026-12-08T22:29:35.737Z"
       }
+    },
+    {
+      "id": "squat_jitome_pantshot",
+      "name": "しゃがみパンチラ",
+      "category": "屋外",
+      "tags": [],
+      "base": "outdoors, park, day, sunlight, from below, full body, squatting",
+      "variations": [
+        "squatting, panties, white panties, elbow rest, looking at viewer , knees together feet apart, jitome, looking at viewer,",
+        "squatting, panties, white panties, elbow rest, looking at viewer , knees together feet apart, jitome, looking at viewer, head tilt,"
+      ],
+      "notes": "屋外の日中で见上げ構図。しゃがんで膝を合わせ、ローファーと白色パンツが emphasise される構図。ジト目は半眼タグで表現し、顔は指定なしのままに。",
+      "negativeExtra": "indoors, night, standing, high heels, black panties, multiple views, text focus, speech bubble",
+      "defaultOutfit": "normal",
+      "defaultFace": "none",
+      "defaultSize": "portrait_v",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxmenjlsqvha",
+        "request": "ローファー　一コマ　しゃがみパンチラ　白色パンツ　ジト目=jitome 屋外\n縦　膝合わせ\n\nカメラ　下から　elbow rest",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "system": "エロ系",
+        "createdAt": "2026-12-13T22:24:04.016Z"
+      }
+    },
+    {
+      "id": "squat_pantyshot_loafers",
+      "name": "屋外しゃがみパンチラ",
+      "category": "屋外",
+      "tags": [],
+      "base": "outdoors, schoolyard, sidewalk, day, sunlight, full body, squatting, legs together, from below, looking at viewer, jitome, loafers",
+      "variations": [
+        "elbow rest, elbows on knees, pantyshot, white panties, closed mouth, looking at viewer , jitome"
+      ],
+      "notes": "屋外の歩道を膝を合わせてしゃがみ、下からのローアングルでパンチラとローファーを見せる。ジト目は half closed eyes ではなく jitome タグで表現。肘は膝に置き、縦構図で全身が入るよう余白を取ること。",
+      "negativeExtra": "indoors, night, high angle, standing, spread legs, sitting",
+      "defaultOutfit": "normal",
+      "defaultFace": "none",
+      "defaultSize": "portrait_v",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxmenjlsqvha",
+        "request": "ローファー　一コマ　しゃがみパンチラ　白色パンツ　ジト目=jitome 屋外 half-closed eyes は不要\n縦　膝合わせ\n\nカメラ　下から　elbow rest",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "system": "エロ系",
+        "createdAt": "2026-12-13T22:35:14.633Z"
+      }
+    },
+    {
+      "id": "panty_shot_white_bg",
+      "name": "白背景 パンチラ",
+      "category": "日常",
+      "tags": [],
+      "base": "white background, simple background, solo, jitome, white panties, upskirt",
+      "variations": [
+        "sitting, chair, crossed legs, lifting own clothes, thighs, looking at viewer",
+        "standing, lifting own clothes, from below, looking at viewer",
+        "bent over, from behind, hands on own knees, looking back, looking at viewer",
+        "standing, wind, adjusting clothing, looking to the side, from side"
+      ],
+      "notes": "白背景のスタジオ的な単体コマ。パンチラは前からの下アングルを基本に、座って脚を組む/自分でめくる/前かがみ/風で舞うの4パターン。視線やアングルだけ変え、背景は無地で。ジト目は base の jitome で統一、表情スロットは空のままにする。",
+      "negativeExtra": "busy background, other characters, colored background, patterned background, half-closed eyes",
+      "defaultOutfit": "normal",
+      "defaultFace": "none",
+      "defaultSize": "portrait_v",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxmenjlsqvha",
+        "request": "一コマ　パンチラ　白色パンツ　ジト目=jitome 白背景 half-closed eyes は不要\nいろいろ　パンチラ　考えてみて",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "system": "エロ系",
+        "createdAt": "2026-12-13T23:04:08.496Z"
+      }
     }
   ],
   "tagPrompts": {},

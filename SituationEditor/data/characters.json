@@ -1,35 +1,6 @@
 {
   "characters": [
     {
-      "id": "raiden_shogun",
-      "name": "雷電将軍",
-      "series": "原神",
-      "base": "1girl, solo, raiden shogun, genshin impact, long hair, purple hair, braided hair, purple eyes, mole, hair ornament, hairpin, large breasts, sharp eyes, serious expression",
-      "description": "長い紫髪を後ろで編み込み、鋭い紫の瞳と目元のほくろが印象的な女性。無表情で気品に満ちた立ち姿で、和風と近未来的な要素が混ざった装いが似合う。雷を纏う静かな武力としての風格を漂めている。",
-      "outfits": {
-        "normal": "purple kimono, wide sleeves, obi, purple obi, gold trim, detached sleeves, bare shoulders, thighhighs, purple high heels, hairpin, sword",
-        "formal": "purple and white kimono, furisode sleeves, obi, gold trim, hair ornament, long braided hair, purple high heels",
-        "travel": "purple kimono top, obi, wide sleeves, dark leggings, boots, hairpin, sword at hip",
-        "combat": "purple armored kimono, shoulder guards, obi, detached sleeves, thighhighs, high heels, no shoes optional, sword, lightning effect",
-        "summer_festival_yukata": "yukata, blue kimono, dark blue yukata, floral print, morning glory pattern, obi, obijime, obiage, uchiwa, geta, purple geta, hair ornament, hairpin, earrings"
-      },
-      "outfitNotes": {
-        "normal": "普段の装束。紫の着物風上衣と幅広の帯、袖は切り分けタイプで、太高めの靴を合わせている。",
-        "formal": "祭事や格式高い場面を思わせる、より華やかな袖の長い和装。",
-        "travel": "野外を移動する際の略装。動きやすい素材の靴と腰の刀を備える。",
-        "combat": "戦闘時の姿。鎧元素を取り入れた着物の装いに雷のエフェクトが纏わる。",
-        "summer_festival_yukata": "紺地に朝顔柄を散らした浴衣に帯・帯締め、手にはうちわ、紫の下駄を合わせた夏祭り風の装い。"
-      },
-      "notes": "",
-      "source": {
-        "type": "llm",
-        "requestId": "r_mxf9t9an32gh",
-        "request": "原神 / 雷電将軍",
-        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-enpitsu-ja-ud-q4-k-xl",
-        "createdAt": "2026-12-08T22:28:46.519Z"
-      }
-    },
-    {
       "id": "illya_prisma_illya",
       "name": "イリヤ",
       "series": "Fate/kaleid liner プリズマ☆イリヤ",
@@ -60,12 +31,13 @@
       "id": "himesaki_rinami",
       "name": "姫崎莉波",
       "series": "学園アイドルマスター",
-      "base": "1girl, solo, himesaki rinami, gakuen idolmaster, long hair, brown hair, single side bun, blue eyes, large breasts, thin eyes, gentle expression",
+      "base": "1girl, solo, <lora:HimesakiRinami_AnimaV1:0.8>, himesaki rinami, gakuen idolmaster, long hair, brown hair, single side bun, blue eyes, large breasts, thin eyes, gentle expression",
       "description": "茶色のロングヘアを横にまとめたお団子にした、青色の目を持つ清楚な少女。初星学園の制服を身にまとい、大柄な胸と落ち着いた atmosphere を併せ持つ、お嬢様な風格のあるキャラ。笑顔を浮かべた柔らかい印象で、丁寧な物腰を想像させる外見。",
       "outfits": {
         "normal": "school uniform, blazer, jacket, white shirt, blue neck ribbon , hatsuboshi gakuen school uniform, pleated skirt, black thighhighs,  zettai ryouiki,",
         "idol": "idol costume, frilled dress, white dress, ribbon choker, wrist cuffs, thighhighs, high heels",
-        "casual": "casual clothes, oversized sweater, jeans, sneakers, hair ribbon"
+        "casual": "casual clothes, oversized sweater, jeans, sneakers, hair ribbon",
+        "nude": "completely nude, nude ,"
       },
       "outfitNotes": {
         "normal": "初星学園の制服。ブレザーと合わせた標準姿。",
@@ -79,6 +51,534 @@
         "request": "学園アイドルマスター / 姫崎莉波 / himesaki_rinami blue eyes, large breasts, long hair, brown hair, side hair bun, jacket, breasts, blue eyes, school uniform, large breasts, long hair, shirt, brown hair, side hair bun, blazer , hatsuboshi gakuen school uniform",
         "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
         "createdAt": "2026-12-09T22:22:53.925Z"
+      }
+    },
+    {
+      "id": "kei_blue_archive",
+      "name": "ケイ",
+      "series": "ブルーアーカイブ",
+      "base": "1girl, solo, kei \\(blue archive\\), blue archive, white hair, black hairband, black hairbow, red eyes, halo, loli,",
+      "description": "白髪に黒いヘアバンドとリボンを合わせ、赤い瞳を持つ少女。頭上にはケイ独特のヘイローが浮かび、背には武器を携えている。黒いブレザーとプリーツスカートを着こなし、無表情で物静かな印象を与える。",
+      "outfits": {
+        "normal": "black jacket, blue necktie, white shirt, pleated skirt, black thighhighs",
+        "casual": "hoodie, shorts, black thighhighs, sneakers, halo",
+        "uniform_alt": "white shirt, blue necktie, black skirt, black cardigan, black thighhighs, leather shoes, halo",
+        "nude": "completely nude, nude,",
+        "default": ""
+      },
+      "outfitNotes": {
+        "normal": "黒ブレザーとネクタイを基本にした普段の服装。柄物のジャケットを羽織り、背に武器を携行。",
+        "casual": "オフ日のくつろいだ服装。フード付きパーカーとショートパンツ。",
+        "uniform_alt": "ブレザーを脱いだシャツとカーディガンの姿。"
+      },
+      "notes": "",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxf9t9an32gh",
+        "request": "ブルーアーカイブ / ケイ / kei \\(blue archive\\) white hair, black hairbow, red eyes, kei halo, black hairband, multi-colored jacket, standing,blue necktie, black blazer, pleated skirt, black thighhighs, black shoes, weapon on back,",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "createdAt": "2026-12-13T07:27:32.315Z"
+      }
+    },
+    {
+      "id": "black_hair_sailor",
+      "name": "黒髪セーラー",
+      "series": "オリジナル",
+      "base": "1girl, solo, black hair, semi-long hair, red eyes, skinny, sharp eyes",
+      "description": "黒髪セミロングに赤い瞳を持つ、可憐だが物腰の冷たい女子高生。無口で唇を固く結んだ表情が多く、初対面には近寄りがたいオーラをまとっている。黒いニーソックスと制服の組み合わせが印象的で、端正な立ち居振る舞いが特徴。",
+      "outfits": {
+        "normal": "black serafuku, pleated skirt, black thighhighs",
+        "winter": "long sleeves, black serafuku, pleated skirt, black thighhighs, loafers, white gloves",
+        "summer": "short sleeves, black serafuku, pleated skirt, black thighhighs, loafers, sweatband",
+        "casual": "hoodie, black thighhighs, shorts, sneakers, hair ribbon"
+      },
+      "outfitNotes": {
+        "normal": "定番の黒系セーラー服と黒ニーソ、通学時の出で立ち",
+        "winter": "冬用の長袖セーラー服。手袋とローファーでよりきちんとした印象",
+        "summer": "夏場の半袖セーラー服。汗対策でリストバンドを付ける",
+        "casual": "休日私服。大きめパーカーと黒ニーソの組み合わせ"
+      },
+      "notes": "",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxlt53c8gzgs",
+        "request": "オリジナル / 黒髪セーラー / 黒ニーソ　セミロング　黒髪　赤目",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "system": "",
+        "createdAt": "2026-12-13T12:16:45.932Z"
+      }
+    },
+    {
+      "id": "sakurai_miyo",
+      "name": "桜井ミヨ",
+      "series": "ブルーアーカイブ",
+      "base": "1girl, solo, halo, long hair, brown hair, braided braid, side braid, hair bow, white bow, green eyes, skinny, white shirt, collared shirt, green bowtie, green jacket, grey skirt, plaid skirt, pleated skirt, thighhighs, school uniform , miyo \\(blue archive\\) ,　blue archive,",
+      "description": "長い茶髪を編み込みでまとめ、白いリボンを添えた清楚な雰囲気の少女。光の輪であるヘイローを持ち、緑のブレザーとチェックのスカートという制服姿が印象的。物腰は温和だが、表情を硬く引き締めるほど芯の強い性格を漂わせる。",
+      "outfits": {
+        "normal": "white shirt, collared shirt, green bowtie, green jacket, grey skirt, plaid skirt, pleated skirt, thighhighs, school uniform",
+        "casual": "white shirt, cardigan, pleated skirt, thighhighs, hair bow",
+        "gym": "sports bra, white shirt, track jacket, shorts, gym shorts, sneakers",
+        "nude": "completely nude, nude ,"
+      },
+      "outfitNotes": {
+        "normal": "緑のブレザーとグレーのチェックスカートの制服姿",
+        "casual": "カーディガンとスカートの私服",
+        "gym": "体育着"
+      },
+      "notes": "",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxmbfcgo7xtb",
+        "request": "ブルーアーカイブ / 桜井ミヨ / ba_miyo, long hair, braid, hair bow, white bow, halo, white shirt, collared shirt, green bowtie, green jacket, grey skirt, plaid skirt, pleated skirt",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "system": "",
+        "createdAt": "2026-12-13T21:01:34.278Z"
+      }
+    },
+    {
+      "id": "hayase_yuuka",
+      "name": "早瀬ユウカ",
+      "series": "ブルーアーカイブ",
+      "base": "1girl, solo, yuuka \\(blue archive\\), blue archive, halo, purple hair, long hair, two side up, bangs, blue eyes, skinny, flat chest",
+      "description": "ミレニアムの数秘術組織「セミナー」に所属する紫髪の少女。長い前髪と両脇で結んだサイドアップが特徴で、頭上には幾何学的な光の輪（ヘイロー）が浮かぶ。青い瞳と小柄な体格、认真で几帳面な性格を思わせる清潔感のある印象。",
+      "outfits": {
+        "normal": "white shirt, collared shirt, blue necktie, black jacket, id card, black gloves, belt, black skirt, black thighhighs,",
+        "gym": "blue track jacket, track jacket, long sleeves, black shirt, blue buruma, id card, lanyard, sneakers",
+        "idol": "choker, sailor collar, white shirt, sleeveless, detached sleeves, white skirt, white footwear",
+        "dress": "hat, necktie, white dress, short dress, short sleeves, half gloves, white gloves, pencil skirt, high heels"
+      },
+      "outfitNotes": {
+        "normal": "セミナー所属時の制服風の普段着。黒ジャケットと黒スカート、青いネクタイとIDカード。",
+        "gym": "体育着。青いトラックジャケットとブルマ、首からIDカードを下げる。",
+        "idol": "白を基調にしたアイドル衣装。セーラーカラーとデタッチドスリーブ、白いブーツ。",
+        "dress": "白いワンピースと帽子のドレススタイル。半手袋とハイヒールを合わせる。"
+      },
+      "notes": "",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxmbfcgo7xtb",
+        "request": "ブルーアーカイブ / 早瀬ユウカ / Please read the description.   outfit1  aayuuka,halo,blue eyes,purple hair,long hair,two side up,bangs,(white jacket:1.2),blue necktie,black jacket,collared shirt,id card,black gloves,belt,black skirt,black socks,shoes,black footwear    outfit2  bbyuuka,halo,blue eyes,purple hair,long hair,ponytail,parted bangs,sticker on face,star sticker,blue jacket,track jacket,long sleeves,gym uniform,id card,lanyard,black shirt,short sleeves,blue buruma,shoes    outfit3  ccyuuka,halo,blue eyes,purple hair,long hair,two side up,bangs,choker,idol clothes,sailor collar,white shirt,sleeveless,detached sleeves,skirt,white skirt,boots,(white footwear:1.2)    outfit4  ddyuuka,halo,blue eyes,purple hair,long hair,two side up,bangs,hat,necktie,white dress,short dress,short sleeves,white shirt,half gloves,(white gloves:1.2),pencil skirt,thighs,boots,high heels,white footwear",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "system": "",
+        "createdAt": "2026-12-13T21:03:51.332Z"
+      }
+    },
+    {
+      "id": "kujou_alisa",
+      "name": "アリサ",
+      "series": "時々ボソッとロシア語でデレる隣りのアリアさん",
+      "base": "long hair, grey hair, ahoge,  alisa mikhailovna kujou, tokidoki bosotto roshia-go de dereru tonari no alya-san, sidelocks, hair between eyes, blue eyes, medium breasts, slim, hair ribbon, red hair ribbon ,",
+      "description": "銀灰色のロングヘアと青い瞳を持つハーフの少女。前髪を額に流し、横髪と赤いリボンを添えており、クールで清楚な雰囲気を持つ。成績優秀で周囲から慕われる美人だが、照れ隠しに冷たい口調で話すタイプ。",
+      "outfits": {
+        "normal": "school uniform, blazer, collared shirt, white shirt, bowtie, pleated skirt, black skirt, thighhighs, white thighhighs, red hair ribbon",
+        "summer": "sailor collar, sleeveless shirt, white shirt, bare shoulders, blue skirt, pleated skirt, red ribbon, neck ribbon, beret, white headwear, sandals, hair ribbon",
+        "dress": "dress, blue dress, floral print, see-through clothes, open clothes, jacket, hair ribbon, red ribbon, necklace, hat, white headwear, bare shoulders",
+        "bunny": "bunny girl, leotard, pantyhose, black gloves, high heels, black footwear, puffy sleeves, short sleeves, detached sleeves, hairband, red bow, bowtie"
+      },
+      "outfitNotes": {
+        "normal": "普段の学院の制服。ブレザーと赤いリボンタイ、スカーレットのタイツが定番。",
+        "summer": "夏服のセーラー風装い。ベレー帽とサンダルで爽やかな印象。",
+        "dress": "お出かけ用の青い花柄ワンピ。薄手のジャケットと帽子を合わせた華やかな服装。",
+        "bunny": "バニーガールの衣装。ふんわりした袖と赤いリボンがアクセント。"
+      },
+      "notes": "",
+      "source": {
+        "type": "llm",
+        "requestId": "r_mxmc0vsped0s",
+        "request": "時々ボソッとロシア語でデレる / アリサ / alisa mikhailovna kujou, 1girl, solo, long hair, grey hair, hair between eyes, sidelocks, hair ribbon, bow, ribbon, blue eyes, medium breasts, school uniform, collared shirt, white shirt, jacket, open clothes, belt, bowtie, pleated skirt, skirt, thighhighs, dress, black dress alisa mikhailovna kujou, 1girl, solo, long hair, pink hair, ahoge, hair between eyes, crossed bangs, hair ribbon, red ribbon, blue eyes, large breasts, collarbone, pajamas, long sleeves alisa mikhailovna kujou, 1girl, solo, long hair, grey hair, ahoge, blue eyes, medium breasts, collarbone, school uniform, sailor collar, white shirt, sleeveless shirt, bare shoulders, bare arms, red ribbon, neck ribbon, blue skirt, beret, white headwear, sandals alisa mikhailovna kujou, 1girl, solo, long hair, grey hair, ahoge, blue eyes, large breasts, collarbone, navel, stomach, bare shoulders, halterneck, bikini, white bikini, hair ribbon, pink ribbon, jewelry, earrings, sarong, white sarong alisa mikhailovna kujou, 1girl, solo, long hair, grey hair, ahoge, blue eyes, large breasts, medium breasts, collarbone, long sleeves, dress, blue dress, floral print, open clothes, jacket, hair ribbon, red ribbon, jewelry, necklace, hat, white headwear, see-through alisa mikhailovna kujou, 1girl, solo, long hair, grey hair, ahoge, blue eyes, large breasts, medium breasts, bare shoulders, rabbit ears, animal ears, hair ribbon, red bow, bow, bowtie, hairband, short sleeves, puffy sleeves, detached sleeves, black gloves, leotard, pantyhose, high heels, black footwear",
+        "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+        "system": "",
+        "createdAt": "2026-12-13T21:06:21.016Z"
+      }
+    },
+    {
+      "id": "hanami_saki",
+      "name": "花海咲季",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:HanamiSaki_AnimaV1:0.8>, hanami saki, gakuen idolmaster, long hair, red hair, wavy hair, two side up, double bun, blue eyes",
+      "description": "赤みがかった長いウェーブヘアを両サイドのお団子でまとめた、青い瞳の少女。自信家で負けず嫌い、いつも明るく勝ち気な笑顔を見せる。妹の佑芽とは姉妹。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "HanamiSaki_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "tsukimura_temari",
+      "name": "月村手毬",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:TsukimuraTemari_AnimaV1:0.85>, tsukimura temari, gakuen idolmaster, long hair, very long hair, green hair, antenna hair, hair between eyes, green eyes",
+      "description": "深い緑がかった黒のロングヘアに緑の瞳。ツンとした不機嫌そうな表情が多く、ストイックで素直になれない性格。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "TsukimuraTemari_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "fujita_kotone",
+      "name": "藤田ことね",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:FujitaKotone_AnimaV1:0.8>, fujita kotone, gakuen idolmaster, blonde hair, long hair, twin braids, hair ribbon, black ribbon, hairclip, yellow eyes, skin fang",
+      "description": "金髪を2本の三つ編みにして黒いリボンで結び、パールのヘアピンを留めた黄色い瞳の少女。八重歯の見える元気な笑顔で、愛嬌たっぷりにふるまう。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "FujitaKotone_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "hanami_ume",
+      "name": "花海佑芽",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:HanamiUme_AnimaV1:0.8>, hanami ume, gakuen idolmaster, medium hair, brown hair, gradient hair, ahoge, single side bun, brown eyes",
+      "description": "茶色のグラデーションヘアを片側のお団子にまとめ、アホ毛のある茶色い瞳の少女。体力自慢で素直、いつも全力で明るい。花海咲季の妹。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "HanamiUme_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "katsuragi_lilja",
+      "name": "葛城リーリヤ",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:KatsuragiLilja_AnimaV1:0.85>, katsuragi lilja, gakuen idolmaster, short hair, grey hair, half up braid, ribbon braid, blue eyes",
+      "description": "銀灰色の短めの髪をリボン入りの編み込みでハーフアップにした、青い瞳の少女。海外出身で控えめで優しく、少し内気。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "KatsuragiLilja_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "kuramoto_china",
+      "name": "倉本千奈",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:KuramotoChina_AnimaV1:0.85>, kuramoto china, gakuen idolmaster, long hair, very long hair, brown hair, parted bangs, brown eyes, hair ornament",
+      "description": "長いストレートの茶髪をおでこの見える分け前髪にし、金色の葉の髪飾りを付けた茶色い瞳の少女。お嬢様育ちで無邪気、天真爛漫。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "KuramotoChina_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "shiun_sumika",
+      "name": "紫雲清夏",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:ShiunSumika_AnimaV1:0.85>, shiun sumika, gakuen idolmaster, mole under eye, long hair, very long hair, straight hair, orange hair, green eyes, hairclip",
+      "description": "オレンジのロングストレートに緑の瞳、目元の泣きぼくろが特徴のギャル風の少女。サバサバして面倒見がよい。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "ShiunSumika_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "shinosawa_hiro",
+      "name": "篠澤広",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:ShinosawaHiro_AnimaV1:0.85>, shinosawa hiro, gakuen idolmaster, long hair, blonde hair, hairclip, orange eyes, colored eyelashes",
+      "description": "色素の薄い長い髪に黒いヘアピンを2本留め、オレンジの瞳をした華奢な少女。とても体力がなく、ぼんやりとした夢見るような表情が多い。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "ShinosawaHiro_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "arimura_mao",
+      "name": "有村麻央",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:ArimuraMao_AnimaV1:0.85>, arimura mao, gakuen idolmaster, short hair, pink hair, hair over one eye, asymmetrical bangs, purple eyes",
+      "description": "ピンクのショートヘアで片目を前髪で隠した、紫の瞳の少女。凛とした王子様系の振る舞いだが、内心はかわいいものに憧れている。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "ArimuraMao_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "juuou_sena",
+      "name": "十王星南",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:JuuouSena_AnimaV1:0.85>, juuou sena, gakuen idolmaster, long hair, blonde hair, streaked hair, pink hair, purple eyes",
+      "description": "ピンクのメッシュが入った金色のロングヘアに紫の瞳。初星学園の生徒会長で、落ち着いた余裕のある表情を見せる一番星。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "JuuouSena_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "kaya_rinha",
+      "name": "賀陽燐羽",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:KayaRinha_AnimaV1:0.85>, kaya rinha, gakuen idolmaster, long hair, purple hair, twintails, side braid, ahoge, hair ornament, butterfly hair ornament, blue eyes, ear piercing",
+      "description": "紫のツインテールに編み込みと蝶の髪飾り、ピアスを付けた青い瞳の少女。皮肉っぽく小悪魔的な笑みを浮かべる。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "KayaRinha_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "amaya_tsubame",
+      "name": "雨夜燕",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:AmayaTsubame_AnimaV1:0.85>, amaya tsubame, gakuen idolmaster, mole under eye, high ponytail, long hair, black hair, two-tone hair, blunt bangs, aqua eyes",
+      "description": "内側が白い黒髪を高いポニーテールにまとめ、ぱっつん前髪に青緑の瞳、目元のほくろが特徴。クールで鋭い表情の少女。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "AmayaTsubame_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "hataya_misuzu",
+      "name": "秦谷美鈴",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:HatayaMisuzu_AnimaV1:0.8>, hataya misuzu, gakuen idolmaster, short hair, purple hair, hair flower, hair ribbon, mole under mouth, half-closed eyes",
+      "description": "紫のショートヘアに白い花と金のリボンの髪飾り、口元のほくろ。いつも眠たげな半目で、ふんわりとマイペースな少女。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "HatayaMisuzu_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "hiwatari_kanae",
+      "name": "氷渡香名江",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:HiwatariKanae_AnimaV1:0.85>, hiwatari kanae, gakuen idolmaster, long hair, white hair flower, hairclip, dark hair ribbon, grey hair, green eyes",
+      "description": "灰色のロングヘアに白い花の髪飾りと紺のリボン、緑の瞳の穏やかな少女。倉本家ではメイドとして仕える。",
+      "outfits": {
+        "normal": "hatsuboshi gakuen school uniform, school uniform, blazer, white shirt, collared shirt, neck ribbon, pleated skirt",
+        "idol": "idol, idol clothes, frilled dress, wrist cuffs, thighhighs, high heels",
+        "training": "gym uniform, track jacket, shorts, sneakers",
+        "casual": "hoodie, skirt, sneakers",
+        "nude": "completely nude, nude",
+        "maid": "maid, maid headdress, hair bun, white hairband, maid apron, black dress, long sleeves"
+      },
+      "outfitNotes": {
+        "normal": "初星学園の制服。",
+        "idol": "ステージ用のアイドル衣装。",
+        "training": "レッスン用のジャージ姿。",
+        "casual": "休日の私服。",
+        "maid": "倉本家のメイド姿。髪はお団子にまとめる (activation の long hair と競合するので、使うときは base の long hair を外す)。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "HiwatariKanae_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
+      }
+    },
+    {
+      "id": "neo_asari",
+      "name": "根緒亜紗里",
+      "series": "学園アイドルマスター",
+      "base": "1girl, solo, <lora:NeoAsari_AnimaV1:0.85>, neo asari, gakuen idolmaster, young adult woman, short hair, brown hair, purple eyes, mature female",
+      "description": "茶色のショートボブに紫の瞳の大人の女性。初星学園のトレーナーで、生徒たちを見守る落ち着いた雰囲気。",
+      "outfits": {
+        "normal": "striped shirt, collarbone, necklace, wristwatch, pants",
+        "training": "track jacket, sportswear, track pants, sneakers",
+        "casual": "blouse, long skirt, handbag",
+        "nude": "completely nude, nude"
+      },
+      "outfitNotes": {
+        "normal": "普段の仕事着。ボーダーのシャツにネックレスと腕時計。",
+        "training": "トレーニング指導用のジャージ姿。",
+        "casual": "休日の私服。"
+      },
+      "notes": "",
+      "source": {
+        "type": "lora",
+        "lora": "NeoAsari_AnimaV1",
+        "url": "https://huggingface.co/rrnadesu/anima-gakuen-idolmaster-loras"
       }
     }
   ]

@@ -21,5 +21,15 @@ for /l %%P in (%EDITOR_PORT%,1,%EDITOR_PORT_END%) do (
     )
 )
 
-python server.py
+rem GUI の「再起動」ボタンはサーバーを終了コード 3 で抜けるので、同じウィンドウで起動し直す
+set "SITUATION_EDITOR_LAUNCHER=1"
+set "RESTART_ARG="
+:run
+python server.py %RESTART_ARG%
+if "%ERRORLEVEL%"=="3" (
+    set "RESTART_ARG=--restarted"
+    echo.
+    echo ==== 再起動 ====
+    goto run
+)
 pause
