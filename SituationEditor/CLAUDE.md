@@ -2,7 +2,8 @@
 
 ## プロジェクト概要
 
-SD WebUI (Forge Neo) の txt2img API を使い、キャラ × 服装 × シチュエーションの組み合わせ（レシピ）からイラストを一括生成するツール。
+画像生成バックエンド (ComfyUI か SD WebUI Forge Neo。`settings.json` の `backend` で切り替え) を使い、キャラ × 服装 × シチュエーションの組み合わせ（レシピ）からイラストを一括生成するツール。
+ローカル LLM (Strata) / OpenRouter でキャラ・服装・シチュエーションの下書きも作れる。
 FastAPI サーバー (`server.py`) + シングルページ GUI (`editor.html`) の構成。
 
 ## 起動
@@ -37,15 +38,15 @@ start_editor.bat          # = python server.py → http://127.0.0.1:8861
 
 ### ローカルLLM (🤖 LLM作成タブ)
 
-- 接続先は `settings.llm` (`baseUrl` 既定 `http://127.0.0.1:8080/v1` = Strata / `model` / `apiKey` / `temperature` / `maxTokens` / `timeoutSec` / `variationCount` / `promptDir`)。OpenAI 互換 `POST /chat/completions` と `GET /models` を使う。API 依存は `server.py` の `LlmClient` に隔離
+- 接続先は `settings.llm` (`baseUrl` 既定 `http://127.0.0.1:8080/v1` = Strata / `model` / `apiKey` / `temperature` / `maxTokens` / `timeoutSec` / `variationCount` / `promptDir` / `reasoningEffort`)。`reasoningEffort` は推論モデルの思考量で、Strata には `reasoning_effort` として送る (none / low / medium / high / xhigh。空ならサーバー既定 = 思考予算いっぱいまで考える。OpenRouter には送らない。チャットは `llm.chat.reasoningEffort` で上書き可)。effort はプロンプトに指示を足すだけで長い依頼では守られないので、思考の上限は `reasoningBudget` (トークン数、Strata の `reasoning_budget_tokens`) で打ち切る。未指定だと Strata は `max_tokens` の 3/4 まで考える (none のときは送らない)。OpenAI 互換 `POST /chat/completions` と `GET /models` を使う。API 依存は `server.py` の `LlmClient` に隔離
 - OpenRouter 切替: `settings.llm.provider` (`"local"` / `"openrouter"`、GUI の「☁ OpenRouter」チェックで書き換え) と `settings.llm.openrouter` (`baseUrl` / `model`、temperature 等は未指定なら `llm` 直下を継承)。`llm_effective_cfg()` が接続設定を組み立てる。API キーは git 管理外の `data/secrets.json` の `openrouterApiKey` (または環境変数 `OPENROUTER_API_KEY` / `llm.openrouter.apiKey`) で、settings.json には書かない。リモートなので `GPU_GATE` を通さず画像生成と並行する。接続確認は `/key` でキーも検証し残高を返す
 - `POST /api/llm/generate` `{kind, mode, input, provider?, model?, existing?}` → `{draft, warnings, raw, model}`。`GET /api/llm/models` は接続確認
 - 種類ごとの差分 (出力 JSON Schema / テンプレート変数 / 正規化) は `LLM_KINDS` に集約。kind は character / outfit / situation、mode は create / refine (refine は API とテンプレートのみで UI 未実装)。新しい種類はここに足す
 - `response_format: json_schema` で形を固定 (400 で拒否されたら json_object で再試行)。返答は `parse_llm_json()` で思考タグ・コードフェンスを除いて読む
 - Strata は文法で縛らず事後検証するだけなので、モデルが値の開き引用符を落とす (`"note":説明文"`、キャラの outfits で頻発) と 502 `model did not return valid JSON` になる。その場合は response_format なしでスキーマを system に書き足して取り直し、`repair_llm_json()` (引用符補完・不正エスケープの二重化) で読む
 - テンプレートでは括弧をエスケープさせない (`\(` は JSON の不正エスケープになる)。`name (series)` のエスケープは正規化側で付ける
-- 正規化: タグは `_`→空白・小文字化・`name (series)` の括弧エスケープ・重複除去。`LLM_BLOCKED_WORDS` に当たるタグは除外して warning (level `blocked`)、タグ辞書に無いものは削除せず warning (`unknown`)。id は slug 化して既存と重ならないようにする
-- 辞書に無いタグ (`unknown`) は ② にタグごとの行を出し (`llmUnknownHtml` / `llmBindUnknown`)、近い辞書タグの候補ボタン・「辞書で探す」入力 (タグ補完付き)・✕ 消す・このまま (警告だけ消す)・📖 辞書に追加 で直せる。「辞書に追加」は `POST /api/tags/add` `{tags}` で自前の追加辞書 `data/user_tags.csv` (danbooru.csv と同じ列、件数 0) に追記し、起動中の `TAGS` にも足すので再起動なしで ⚠ 判定・タグ補完・`/api/tags/check` に効く (GUI はほかの依頼の同じ ⚠ も消す)。`load_tags()` は tagcomplete の CSV の後にこれを読む。tagcomplete 側の CSV は書き換えない。書き換えは結果のタグ欄にある同じタグ全部 (`llmTagSlots`)。候補は `POST /api/tags/suggest` `{tags, limit}` → `suggest_tags()`: 綴りの近いもの (difflib) を先に、次に単語の重なり (正式名・別名の単語。複数形の s をそろえ、辞書に無い単語は頭に当たる単語で半分) − 余計な単語数 の大きい順。絵師・メタのカテゴリ (`TAG_CATEGORY`、`load_tags()` が danbooru.csv の2列目から作る) は候補にしない
+- 正規化: タグは `_`→空白・小文字化・`name (series)` の括弧エスケープ・重複除去。`LLM_BLOCKED_WORDS` に当たるタグは除外して warning (level `blocked`)、タグ辞書に無いものは削除せず warning (`unknown`)。その前に、辞書の別名は正式名に、ハイフン・空白・`_` の違いだけのもの (`half closed eyes`) は `tag_loose_key()` で辞書の表記に直す (level `info`)。id は slug 化して既存と重ならないようにする
+- 辞書に無いタグ (`unknown`) は ② にタグごとの行を出し (`llmUnknownHtml` / `llmBindUnknown`)、近い辞書タグの候補ボタン・「辞書で探す」入力 (タグ補完付き)・✕ 消す・このまま (警告だけ消す)・📖 辞書に追加 で直せる。候補・打ち直し・✕ 消すで直すと GUI が `POST /api/tags/fixes` `{tag, to}` (to = 差し替え先の配列、空 = 消す、null = 記録を消す) で `data/tag_fixes.json` に「元のタグ → 直し方」を覚え、以後の正規化 (`normalize_tag_text`、辞書に無いタグだけ) で自動で同じように直し (level `info`)、LLM の system にも `llm_tag_fix_rules()` で一覧を付ける (回数の多い順に `LLM_TAG_FIX_RULES_MAX` 件)。一覧と削除は「⚙」画面の「🔁 覚えたタグの直し方」。「辞書に追加」は `POST /api/tags/add` `{tags}` で自前の追加辞書 `data/user_tags.csv` (danbooru.csv と同じ列、件数 0) に追記し、起動中の `TAGS` にも足すので再起動なしで ⚠ 判定・タグ補完・`/api/tags/check` に効く (GUI はほかの依頼の同じ ⚠ も消す)。`load_tags()` は tagcomplete の CSV の後にこれを読む。tagcomplete 側の CSV は書き換えない。書き換えは結果のタグ欄にある同じタグ全部 (`llmTagSlots`)。候補は `POST /api/tags/suggest` `{tags, limit}` → `suggest_tags()`: 綴りの近いもの (difflib) を先に、次に単語の重なり (正式名・別名の単語。複数形の s をそろえ、辞書に無い単語は頭に当たる単語で半分) − 余計な単語数 の大きい順。絵師・メタのカテゴリ (`TAG_CATEGORY`、`load_tags()` が danbooru.csv の2列目から作る) は候補にしない
 - テンプレート (`data/llm/*.md`) は system 節の末尾に `LLM_FIXED_RULES` が必ず付く
 - 画面構成: 上 = 作る種類 (`llmKind`) の切替、左 = その種類の依頼一覧 (`renderLlmList`、新しい順 = `llm_requests.json` の先頭が最新、登録済みは既定で隠す)、右 = 選択中の依頼 (`renderLlmDetail`) を「① 依頼する (ルール・指示の呼び出し・入力・作成/案の数) → ② 結果を直す → ③ 使う (登録・画像生成の枚数/seed共通/自動生成・フリーで試す)」の順に並べる。LLM 側の設定は ①、画像生成の設定は ③ にだけ置く。ルール・登録した指示・送信履歴・接続先は「⚙ ルール・指示・接続」の別画面 (`toggleLlmSettings`)。依頼の状態が変わったら `llmRefresh(req)` (一覧を更新し、表示中なら右側も描き直す)
 - ルール (= 登録システムプロンプト。画面上の呼び名は「ルール」): `data/llm_prompts.json` の `systems [{id, kind, name, text}]` (GUI が書く)。① の「📜 ルール」で選ぶと GUI が本文ごと `system: {id, name, text}` で送り、サーバーはテンプレートの `## system` の代わりに使う (`{{変数}}` 置換と `LLM_FIXED_RULES` 付加は同じ)。空・未選択なら標準 (テンプレート)。「⚙」画面の「新規」は `GET /api/llm/template/{kind}` の system 節を下敷きにする
@@ -75,7 +76,8 @@ muse などのエージェントから操作するための MCP サーバー。`
 - **サーバー**: Python 3 / FastAPI / uvicorn
 - **フロントエンド**: バニラ HTML + JS (editor.html 1ファイル、フレームワークなし)
 - **画像処理**: Pillow (PNG infotext 埋め込み)
-- **外部API**: SD WebUI Forge Neo `/sdapi/v1/txt2img`
+- **外部API**: 画像生成は ComfyUI (comfy-api-proxy 経由の Comfy API v2) か SD WebUI Forge Neo `/sdapi/v1/txt2img`
+  LLM は OpenAI 互換の `/chat/completions` / `/models` (ローカル Strata / OpenRouter)
 
 ## ディレクトリ構成
 
@@ -92,6 +94,7 @@ data/
   llm_prompts.json     LLM作成タブで登録したシステムプロンプト (systems) と指示 (instructions)
   llm_history.json     LLM作成タブの送信履歴 (サーバーが追記)
   llm_chats.json       LLM作成タブの 💬 チャットの会話 (GUI が書く)
+  tag_fixes.json       辞書に無いタグを人が直した記録 (サーバーが書く。次から自動で直し、LLM にも渡す)
   user_tags.csv        自前の追加タグ辞書 (LLM作成タブの「📖 辞書に追加」で追記。tagcomplete の辞書に足して読む)
   llm/*.md             LLM への指示文テンプレート (character / outfit / situation。"## system" / "## create" / "## refine" 節)
   faces.json           表情プリセット (ワイルドカード記法 `__face/xxx__` や `2-5$${a,b,c}` も可)
@@ -103,7 +106,7 @@ scripts/               CLI版生成・取り込み・検証・PNGプロンプト
 library/               situations.json の可読エクスポート (自動生成)
 ```
 
-`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles, llm_requests, llm_prompts, llm_history, llm_chats}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
+`data/*.json` は `DATA_FILES = {settings, characters, situations, faces, styles, llm_requests, llm_prompts, llm_history, llm_chats, tag_fixes}` (server.py) で列挙されたものだけが `/api/data/{name}` 経由で読み書き可能。
 settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組みを返す (`read_data()`)。サーバー内でも data を読むときは `read_data()` を使う。
 
 ## GUI タブ構成 (editor.html)

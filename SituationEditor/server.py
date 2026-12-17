@@ -38,7 +38,7 @@ OUTPUT_DIR = ROOT / "output"
 TAGS_DIR = Path(r"C:\sd-webui-forge-neo\extensions\a1111-sd-webui-tagcomplete\tags")
 
 DATA_FILES = {"settings", "characters", "situations", "faces", "styles", "llm_requests", "llm_prompts", "llm_history",
-              "llm_chats"}
+              "llm_chats", "tag_fixes"}
 # ファイルが無いときに返す空の骨組み (データを消した直後でも GUI が起動できるように)
 DATA_DEFAULTS = {
     "characters": {"characters": []},
@@ -49,6 +49,7 @@ DATA_DEFAULTS = {
     "llm_prompts": {"systems": [], "instructions": []},   # LLM作成タブ: 登録したシステムプロンプト / 指示 (GUI が書く)
     "llm_history": {"history": []},                       # LLM作成タブ: 送信した指示の履歴 (サーバーが追記)
     "llm_chats": {"chats": []},                           # LLM作成タブ: 💬 チャットの会話 (GUI が書く)
+    "tag_fixes": {"fixes": {}},                           # 辞書に無いタグを人が直した記録 (サーバーが書く。下記 tag_fixes)
 }
 BAD_NAME = re.compile(r'[\\/:*?"<>|]|^\.|^$')
 
@@ -1597,6 +1598,11 @@ def api_generate_free(body: dict = Body(...)):
         default_size = next(iter(settings["sizes"].values()))
         size_key = body.get("size") or next(iter(settings["sizes"]))
         size = settings["sizes"].get(size_key, default_size)
+        if body.get("width") and body.get("height"):
+            # 「Hires で作り直す」など、元画像のサイズをプリセットに無くてもそのまま使う
+            size = {"width": max(64, min(int(body["width"]), 4096)),
+                    "height": max(64, min(int(body["height"]), 4096))}
+            size_key = f"{size['width']}x{size['height']}"
         seed_val = int(body.get("seed", -1) if body.get("seed") is not None else -1)
         count = max(1, min(int(body.get("count", 1)), 50))
         steps_override = None
@@ -1768,6 +1774,25 @@ class LlmClient:
         self.timeout = float(cfg.get("timeoutSec", 300))
         self.temperature = cfg.get("temperature", 0.7)
         self.max_tokens = int(cfg.get("maxTokens", 1500))
+        # 推論モデルの思考量 (Strata: none / low / medium / high / xhigh)。空なら送らずサーバー既定。
+        # OpenRouter はモデルによって知らない引数で 400 になるのでローカルだけ
+        eff = str(cfg.get("reasoningEffort") or "").strip()
+        self.reasoning_effort = eff if eff and not self.remote else ""
+        # 思考トークンの上限 (Strata の reasoning_budget_tokens)。effort はプロンプトに「短く考えて」と足すだけで
+        # 長い依頼では守られないため、上限で確実に打ち切る。未指定なら Strata は max_tokens の 3/4 まで考える
+        try:
+            budget = int(cfg.get("reasoningBudget") or 0)
+        except (TypeError, ValueError):
+            budget = 0
+        self.reasoning_budget = budget if budget > 0 and not self.remote else 0
+
+    def _gen_params(self) -> dict:
+        p = {"temperature": self.temperature, "max_tokens": self.max_tokens}
+        if self.reasoning_effort:
+            p["reasoning_effort"] = self.reasoning_effort
+        if self.reasoning_budget and self.reasoning_effort not in ("none", "off"):
+            p["reasoning_budget_tokens"] = self.reasoning_budget
+        return p
 
     def _request(self, method, path, timeout, **kw):
         try:
@@ -1820,8 +1845,7 @@ class LlmClient:
     def chat_stream(self, messages: list, model: str):
         """自由会話を stream で問い合わせる。("text" | "think", 断片) を順に返し、最後に ("finish", 終了理由)。
         think は reasoning_content / reasoning で返す推論モデルの思考 (本文中の <think> は GUI 側で分ける)"""
-        body = {"model": model, "messages": messages, "stream": True,
-                "temperature": self.temperature, "max_tokens": self.max_tokens}
+        body = {"model": model, "messages": messages, "stream": True, **self._gen_params()}
         try:
             r = requests.post(self.base + "/chat/completions", headers=self.headers, json=body,
                               stream=True, timeout=(10, self.timeout))
@@ -1865,8 +1889,7 @@ class LlmClient:
         """JSON Schema で形を固定して1回問い合わせる。戻り値は (dict, 生の返答文字列, モデル名)"""
         model = self.resolve_model()
         body = {
-            "model": model, "messages": messages, "stream": False,
-            "temperature": self.temperature, "max_tokens": self.max_tokens,
+            "model": model, "messages": messages, "stream": False, **self._gen_params(),
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": name, "schema": schema, "strict": True}},
         }
@@ -2000,14 +2023,88 @@ def tag_dict_key(tag: str) -> str:
     return tag.replace("\\(", "(").replace("\\)", ")").replace(" ", "_").lower()
 
 
-_TAG_INDEX = {"names": None, "aliases": None}
+_TAG_INDEX = {"names": None, "aliases": None, "loose": None}
+
+
+def tag_loose_key(key: str) -> str:
+    """表記ゆれを無視した比較用キー (ハイフン・空白・_ を同じに扱う。例: half closed eyes = half-closed eyes)"""
+    return re.sub(r"[-_\s]+", "_", key).strip("_")
 
 
 def tag_index():
     if _TAG_INDEX["names"] is None or len(_TAG_INDEX["names"]) != len(TAGS):
         _TAG_INDEX["names"] = {name for name, _c, _a, _j in TAGS}
         _TAG_INDEX["aliases"] = {a: name for name, _c, aliases, _j in TAGS for a in aliases}
+        # 正式名を先に、件数の多い順 (TAGS の並び) で入れるので、ゆれが重なったら件数の多い正式名が勝つ
+        loose = {}
+        for name, _c, _a, _j in TAGS:
+            loose.setdefault(tag_loose_key(name), name)
+        for name, _c, aliases, _j in TAGS:
+            for a in aliases:
+                loose.setdefault(tag_loose_key(a), name)
+        _TAG_INDEX["loose"] = loose
     return _TAG_INDEX
+
+
+# --- 辞書に無いタグを人が直した記録 (data/tag_fixes.json)
+# {"fixes": {元のタグ: {"to": [差し替えたタグ…] (空 = 消した), "count": 回数, "at": 最終日時}}}
+# LLM作成タブの ⚠ で候補を選ぶ・打ち直す・消すと GUI が POST /api/tags/fixes で記録する。
+# 以後の正規化 (normalize_tag_text) で自動で同じように直し、LLM の system にも一覧を渡す (llm_tag_fix_rules)
+_TAG_FIXES_LOCK = threading.Lock()
+LLM_TAG_FIX_RULES_MAX = 120   # LLM に渡す件数の上限 (回数の多い順 → 新しい順)
+
+
+def read_tag_fixes() -> dict:
+    try:
+        fixes = read_data("tag_fixes").get("fixes") or {}
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in fixes.items() if isinstance(v, dict) and isinstance(v.get("to"), list)}
+
+
+@app.get("/api/tags/fixes")
+def api_tags_fixes():
+    return {"fixes": read_tag_fixes()}
+
+
+@app.post("/api/tags/fixes")
+def api_tags_fixes_add(body: dict = Body(...)):
+    """直した記録を足す {tag, to: [タグ…] (空 = 消す) | null (記録を消す)} → {tag, fix}"""
+    tag = normalize_tag(str(body.get("tag") or ""))
+    if not tag:
+        raise HTTPException(400, "tag が空です")
+    to = body.get("to")
+    with _TAG_FIXES_LOCK:
+        fixes = read_tag_fixes()
+        if to is None:
+            fixes.pop(tag, None)
+            fix = None
+        else:
+            if not isinstance(to, list):
+                raise HTTPException(400, "to はタグの配列か null にしてください")
+            out = []
+            for x in to:
+                t = normalize_tag(str(x))
+                if t and t != tag and t not in out:
+                    out.append(t)
+            old = fixes.get(tag) or {}
+            fix = {"to": out, "count": int(old.get("count") or 0) + 1 if old.get("to") == out else 1,
+                   "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            fixes[tag] = fix
+        write_json(DATA_DIR / "tag_fixes.json", {"fixes": fixes})
+    return {"tag": tag, "fix": fix}
+
+
+def llm_tag_fix_rules() -> str:
+    """覚えた直し方を LLM の system に付ける一文 (無ければ空)"""
+    fixes = read_tag_fixes()
+    if not fixes:
+        return ""
+    items = sorted(fixes.items(), key=lambda kv: kv[1].get("at") or "", reverse=True)   # 新しい順に並べてから
+    items = sorted(items, key=lambda kv: -(kv[1].get("count") or 0))[:LLM_TAG_FIX_RULES_MAX]   # 回数の多い順 (安定ソート)
+    lines = [f"- {src} -> {', '.join(v['to'])}" if v["to"] else f"- {src} -> (do not use)" for src, v in items]
+    return ("Tag corrections (these tags are not in the tag dictionary; write the right-hand tags instead):\n"
+            + "\n".join(lines) + "\n")
 
 
 # --- 辞書に無いタグの候補探し (/api/tags/suggest)
@@ -2100,9 +2197,11 @@ def is_blocked_tag(tag: str) -> bool:
 def normalize_tag_text(text, field: str, warnings: list) -> str:
     """タグ列を正規化し、除外タグを落とし、辞書に無いタグを警告に積む"""
     idx = tag_index()
-    out, seen = [], set()
-    for raw in split_prompt_tags(text):
-        t = normalize_tag(raw)
+    fixes = read_tag_fixes()
+    out, seen, fixed = [], set(), set()
+    queue = list(split_prompt_tags(text))
+    while queue:
+        t = normalize_tag(queue.pop(0))
         if not t or t in seen:
             continue
         if is_blocked_tag(t):
@@ -2112,11 +2211,27 @@ def normalize_tag_text(text, field: str, warnings: list) -> str:
         plain = t[0] not in "<{_(" and "$$" not in t and ":" not in t
         if plain and idx["names"]:
             key = tag_dict_key(t)
+            fix = fixes.get(t) if key not in idx["names"] and t not in fixed else None
+            if fix is not None:
+                # 前に人が直したのと同じように直す (差し替え先も同じ正規化を通す)
+                fixed.add(t)
+                to = fix["to"]
+                warnings.append({"level": "info", "field": field, "tag": t,
+                                 "text": f"{field}: 「{t}」を前に直したとおり"
+                                         + (f"「{', '.join(to)}」にしました" if to else "消しました")})
+                queue[0:0] = to
+                continue
             if key in idx["aliases"] and key not in idx["names"]:
                 # 別名は辞書の正式名に置き換える (例: braided hair → braid)
                 canon = normalize_tag(idx["aliases"][key])
                 warnings.append({"level": "info", "field": field, "tag": canon,
                                  "text": f"{field}: 「{t}」を正式名「{canon}」に置き換えました"})
+                t = canon
+            elif key not in idx["names"] and (idx["loose"] or {}).get(tag_loose_key(key)):
+                # ハイフン・空白の違いだけ (例: half closed eyes → half-closed eyes)
+                canon = normalize_tag(idx["loose"][tag_loose_key(key)])
+                warnings.append({"level": "info", "field": field, "tag": canon,
+                                 "text": f"{field}: 「{t}」を辞書の表記「{canon}」に直しました"})
                 t = canon
             elif key not in idx["names"]:
                 warnings.append({"level": "unknown", "field": field, "tag": t,
@@ -2406,7 +2521,7 @@ def api_llm_generate(body: dict = Body(...)):
     system = body.get("system") if isinstance(body.get("system"), dict) else {}
     system_text = str(system.get("text") or "").strip() or tmpl["system"]
     messages = [
-        {"role": "system", "content": llm_render(system_text, vars) + "\n\n" + LLM_FIXED_RULES},
+        {"role": "system", "content": llm_render(system_text, vars) + "\n\n" + LLM_FIXED_RULES + llm_tag_fix_rules()},
         {"role": "user", "content": llm_render(tmpl[mode], vars)},
     ]
     try:
@@ -2449,7 +2564,7 @@ def api_llm_chat(body: dict = Body(...)):
     """💬 チャット (自由会話)。{messages: [{role, content}], system?, provider?, model?}
     → NDJSON のストリーム: {"wait": 文} (GPU 待ち) / {"model": 名} / {"text": 断片} / {"think": 断片}
     / 最後に {"done": true, "finish": 終了理由} か {"error": 文}。
-    温度・最大トークンは settings.llm.chat の temperature / maxTokens で上書きできる (無ければ llm と同じ)"""
+    温度・最大トークン・思考量は settings.llm.chat の temperature / maxTokens / reasoningEffort / reasoningBudget で上書きできる (無ければ llm と同じ)"""
     settings = load_settings()
     try:
         cfg = llm_effective_cfg(settings, body.get("provider"))
@@ -2458,7 +2573,7 @@ def api_llm_chat(body: dict = Body(...)):
     if body.get("model"):
         cfg["model"] = body["model"]
     cfg.update({k: v for k, v in ((settings.get("llm") or {}).get("chat") or {}).items()
-                if k in ("temperature", "maxTokens", "timeoutSec") and v not in (None, "")})
+                if k in ("temperature", "maxTokens", "timeoutSec", "reasoningEffort", "reasoningBudget") and v not in (None, "")})
     msgs = [{"role": m["role"], "content": str(m.get("content") or "")}
             for m in (body.get("messages") or [])
             if isinstance(m, dict) and m.get("role") in ("user", "assistant")]

@@ -427,6 +427,11 @@
       <div class="hint" style="margin-bottom:4px">LLM に送った指示が自動で残ります（同じ指示は最新の1件にまとめる / 全種類で最大 300 件）</div>
       <div class="lp-list" id="lpHistList"></div>
     </section>
+    <section class="llm-step">
+      <h4>🔁 覚えたタグの直し方（全種類共通）</h4>
+      <div class="hint" style="margin-bottom:4px">② の ⚠ 辞書に無いタグ で候補を選ぶ・打ち直す・✕ 消すと自動で覚えます。次から同じタグが返ってきたら同じように直し、LLM のルールにも「このタグの代わりにこれを使う」と渡します（回数の多い順に最大 120 件）。保存先は <code>data/tag_fixes.json</code></div>
+      <div class="lp-list" id="lpFixList"></div>
+    </section>
   </div>
 </main>
 
@@ -1841,6 +1846,27 @@ function addResultCard(img, anchor, mode) {
   dlBtn.onclick = () => downloadStripped(bustUrl, img.url.split('/').pop());
   card.appendChild(dlBtn);
 
+  // ⬆HR 同じプロンプト・seed・サイズで Hires あり生成をキューに積む（⬇の左、フリーのみ）
+  if (mode === 'free') {
+    const hrBtn = document.createElement('button');
+    hrBtn.title = '同じプロンプト・seed・サイズ・steps・モデルで Hires あり生成し直す';
+    hrBtn.textContent = '⬆HR';
+    hrBtn.style.cssText = btnBase + ';top:10px;right:106px;font-size:12px;color:#fff;font-weight:bold';
+    hrBtn.onclick = async () => {
+      hrBtn.textContent = '⏳';
+      try {
+        const ok = await frRegenHires(img.url.replace(/^\/output\//, ''));
+        hrBtn.textContent = ok ? '✓' : '⬆HR';
+        if (ok) setTimeout(() => { hrBtn.textContent = '⬆HR'; }, 1500);
+      } catch (e) {
+        hrBtn.textContent = '⚠'; hrBtn.title = e.message;
+        $('frStatus').textContent = `Hires 作り直しエラー: ${e.message}`;
+        setTimeout(() => { hrBtn.textContent = '⬆HR'; }, 2000);
+      }
+    };
+    card.appendChild(hrBtn);
+  }
+
   const cap = document.createElement('div');
   cap.className = 'hint';
   cap.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:4px;gap:6px';
@@ -2444,6 +2470,26 @@ function renderLpHistory() {
     };
   });
 }
+// 覚えたタグの直し方 (data/tag_fixes.json。サーバーが書く)
+async function renderLpFixes() {
+  const box = $('lpFixList');
+  let fixes;
+  try { fixes = (await api.get('/api/tags/fixes')).fixes || {}; }
+  catch (e) { box.innerHTML = `<div class="hint">読めませんでした: ${escHtml(errText(e))}</div>`; return; }
+  const items = Object.entries(fixes).sort((a, b) => (b[1].count || 0) - (a[1].count || 0) || String(b[1].at).localeCompare(String(a[1].at)));
+  box.innerHTML = items.length ? items.map(([tag, f], i) => `<div class="lp-item" data-fix="${i}">
+      <span class="lp-meta">${escHtml(String(f.at || '').slice(0, 16).replace('T', ' '))}<br>${f.count || 1} 回</span>
+      <div class="lp-text">${escHtml(tag)} → ${f.to.length ? escHtml(f.to.join(', ')) : '<span class="hint">（消す）</span>'}</div>
+      <button class="danger" data-fix-del title="この直し方を忘れる">✕</button>
+    </div>`).join('') : '<div class="hint">（まだありません）</div>';
+  box.querySelectorAll('[data-fix]').forEach(row => {
+    row.querySelector('[data-fix-del]').onclick = async () => {
+      try { await api.post('/api/tags/fixes', { tag: items[+row.dataset.fix][0], to: null }); }
+      catch (e) { alert('消せませんでした: ' + errText(e)); }
+      renderLpFixes();
+    };
+  });
+}
 $('lpKind').onchange = renderLlmPromptMgr;
 $('lpSys').onchange = () => { lpSelSys[$('lpKind').value] = $('lpSys').value; renderLlmPromptMgr(); };
 $('lpSysNew').onclick = async () => {
@@ -2567,7 +2613,7 @@ function toggleLlmSettings(on) {
   $('llmMain').style.display = on || llmChatMode ? 'none' : '';
   $('llmChatView').style.display = !on && llmChatMode ? '' : 'none';
   $('llmSettingsView').style.display = on ? '' : 'none';
-  if (on) { $('lpKind').value = llmKind; renderLlmPromptMgr(); }
+  if (on) { $('lpKind').value = llmKind; renderLlmPromptMgr(); renderLpFixes(); }
   else if (llmChatMode) renderLlmChat();
   else renderLlmDetail();   // ルールの増減を ① に反映
 }
@@ -2922,7 +2968,11 @@ function llmResolveUnknown(req, el, tag, repl) {
   // 結果欄のハンドラが古い画面の値で result を上書きする。先にフォーカスを外して change を済ませておく
   if (el.contains(document.activeElement)) document.activeElement.blur();
   collectLlmResult(el, req);
-  if (repl) llmReplaceTag(req, tag, repl);
+  if (repl) {
+    llmReplaceTag(req, tag, repl);
+    // 直し方を覚えて、次から同じタグはサーバーが自動で直す (LLM のルールにも渡る)
+    api.post('/api/tags/fixes', { tag, to: repl }).catch(e => console.warn('直し方を記録できません', e));
+  }
   req.warnings = (req.warnings || []).filter(w => !(w.level === 'unknown' && w.tag === tag));
   persistLlmRequests();
   const sc = el.scrollTop;
@@ -2948,7 +2998,7 @@ function llmUnknownHtml(req) {
   const list = llmUnknownTags(req);
   if (!list.length) return '';
   return `<div class="llm-unknown">
-    <div class="llm-warn unknown"><b>⚠ 辞書に無いタグ ${list.length}件</b>　<span class="hint">モデルに効かないことが多い。候補を押すと差し替え（同じタグは全部の欄で）／合う候補が無ければ「辞書で探す」に打って ↪（カンマ区切りで複数可）／要らなければ ✕ 消す／固有名など意図して使うなら「このまま」（この依頼だけ）か「📖 辞書に追加」（以後どの依頼でも ⚠ にしない）</span></div>
+    <div class="llm-warn unknown"><b>⚠ 辞書に無いタグ ${list.length}件</b>　<span class="hint">モデルに効かないことが多い。候補を押すと差し替え（同じタグは全部の欄で。直し方は覚えて、次からは自動で直し LLM にも伝える）／合う候補が無ければ「辞書で探す」に打って ↪（カンマ区切りで複数可）／要らなければ ✕ 消す／固有名など意図して使うなら「このまま」（この依頼だけ）か「📖 辞書に追加」（以後どの依頼でも ⚠ にしない）</span></div>
     ${list.map((u, i) => `<div class="llm-unk-row" data-unk="${i}">
       <span class="llm-unk-tag">${escHtml(u.tag)}</span><span class="hint">${escHtml(u.fields.join(' / '))}</span>
       <span class="llm-unk-cands" data-unk-cands>${llmSuggestCache.has(u.tag) ? llmCandsHtml(llmSuggestCache.get(u.tag)) : '<span class="hint">候補を探しています…</span>'}</span>
@@ -3541,6 +3591,36 @@ $('frGenerate').onclick = async () => {
     $('frStatus').textContent = `エラー: ${e.message}`;
   }
 };
+// 生成済み画像 (output/ 相対パス) の infotext から、同じ条件で Hires ありの1枚をキューに積む。
+// プロンプトは展開済みのもの (ワイルドカード・LoRA タグ込み) を使うので同じ絵の高解像度版になる。
+// モデルは infotext の Model: (stem) に一致する選択肢、無ければフリータブの選択。Spectrum はフリータブの値
+async function frRegenHires(relPath) {
+  const info = await api.get('/api/imageinfo?path=' + encodeURIComponent(relPath) + '&src=output');
+  const params = info.parameters || '';
+  const { pos, neg, seed } = parseInfotext(params);
+  if (!pos || seed == null) throw new Error('この画像にはプロンプト/seed の情報がありません');
+  const meta = params.slice(params.lastIndexOf('\nSteps:') + 1);
+  const size = meta.match(/\bSize:\s*(\d+)x(\d+)/);
+  const steps = meta.match(/\bSteps:\s*(\d+)/);
+  const modelStem = (meta.match(/\bModel:\s*([^,\n]+)/) || [])[1]?.trim();
+  const batchPos = parseInt((meta.match(/\bBatch pos:\s*(\d+)/) || [])[1] || '0', 10);
+  if (/\bHires upscale:/.test(meta) && !confirm('この画像はすでに Hires 済みです。もう一度 Hires ありで生成しますか？')) return false;
+  if (batchPos > 0 && !confirm('この画像は同時生成の2枚目以降なので、seed だけでは同じ絵になりません。それでも生成しますか？')) return false;
+  const stemOf = v => v.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+  const opts = Array.from($('frModel').options).map(o => o.value).filter(Boolean);
+  const model = (modelStem && opts.find(v => stemOf(v) === modelStem)) || $('frModel').value;
+  const body = {
+    prompt: pos, negative: neg, count: 1, batchSize: 1,
+    seed: parseInt(seed, 10), hiresFix: true, spectrum: $('frSpectrum').checked, model,
+  };
+  if (size) { body.width = +size[1]; body.height = +size[2]; } else body.size = $('frSize').value;
+  if (steps) body.steps = +steps[1];
+  const r = await api.post('/api/generate-free', body);
+  $('frStatus').textContent = `Hires で作り直しをキューに追加しました（seed ${seed}、待機 ${r.queued} 件 / 合計 ${r.total} 枚）`;
+  frPollProgress();
+  return true;
+}
+
 $('frStop').onclick = async () => {
   const r = await api.post('/api/stop');
   $('frStatus').textContent = r && r.interrupt === false

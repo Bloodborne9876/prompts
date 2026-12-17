@@ -25,7 +25,8 @@
       "hiresSteps": "Hires Steps",
       "hiresDenoise": "Hires Denoise",
       "hiresCfg": "Hires CFG"
-    }
+    },
+    "model": "anima\\tekitoMix_v321.safetensors"
   },
   "qualityHeader": "best quality, score_7",
   "commonTail": "",
@@ -107,6 +108,8 @@
     "apiKey": "",
     "temperature": 0.8,
     "maxTokens": 8192,
+    "reasoningEffort": "low",
+    "reasoningBudget": 1024,
     "timeoutSec": 300,
     "variationCount": 4,
     "promptDir": "llm",
