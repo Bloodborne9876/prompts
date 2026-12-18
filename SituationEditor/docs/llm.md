@@ -31,6 +31,7 @@
 - ルール (= 登録システムプロンプト。画面上の呼び名は「ルール」): `data/llm_prompts.json` の `systems [{id, kind, name, text}]` (GUI が書く)。① の「📜 ルール」で選ぶと GUI が本文ごと `system: {id, name, text}` で送り、サーバーはテンプレートの `## system` の代わりに使う (`{{変数}}` 置換と `LLM_FIXED_RULES` 付加は同じ)。空・未選択なら標準 (テンプレート)。「⚙」画面の「新規」は `GET /api/llm/template/{kind}` の system 節を下敷きにする
 - 指示の登録/履歴: 「指示」= 入力のうち `LLM_KINDS[kind]["instr"]` の欄 (`static/js/llm.js` の `LLM_INSTR_FIELDS` と同じにする。キャラ・服装の選択は含めない)。`llm_prompts.json` の `instructions` に名前付きで登録でき、送信時にサーバーが `llm_record_history()` で `data/llm_history.json` の先頭に追記する (同じ種類・同じ指示は最新1件に集約、最大 `LLM_HISTORY_MAX` 件)。① の「📚 前の指示を呼び出す」で入力欄に読み込む
 - 登録 (data/*.json への追加) は GUI 側。結果欄はすべて手で編集でき、シチュのプレビューは `composePrompt()` を使う
+- 右側のテキストボックス (状況・base・説明・タグ・variations) は最初 10 行 (`LLM_TA_ROWS`)。手で変えた高さは欄ごと (`data-in` / `data-r`) に localStorage `llmTextareaHeights` へ覚え、描き直し (🔁 作り直す・作成完了・依頼の切替) の後も当て直す
 
 ## 画像生成・コマ数・案の数
 

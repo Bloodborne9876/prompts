@@ -41,7 +41,7 @@ function llmInputHtml(req) {
       <div style="flex:0 0 110px" title="連続コマの枚数。指定すると状況に書いた動作を順番どおり、ちょうどこの件数の variations で返す（0 = LLM に任せる）"><label>コマ数 (0=任せる)</label><input type="number" data-in="frames" value="${parseInt(i.frames, 10) || 0}" min="0" max="12"></div>
     </div>
     <label>状況（自然文）</label>
-    <textarea data-in="text" rows="2" placeholder="例: 放課後の教室で窓際に座り、夕日を眺めている ／ 連続コマなら「教室で 立つ → 椅子に座る → おじぎ」＋コマ数 3">${escHtml(i.text)}</textarea>`;
+    <textarea data-in="text" rows="${LLM_TA_ROWS}" placeholder="例: 放課後の教室で窓際に座り、夕日を眺めている ／ 連続コマなら「教室で 立つ → 椅子に座る → おじぎ」＋コマ数 3">${escHtml(i.text)}</textarea>`;
 }
 
 // ----- 結果欄 (すべて手で編集可。data-r = result のフィールド名)
@@ -53,8 +53,8 @@ function llmResultHtml(req) {
       <div style="flex:0 0 200px"><label>表示名</label><input type="text" data-r="name" value="${escHtml(r.name)}"></div>
       <div style="flex:0 0 200px"><label>作品</label><input type="text" data-r="series" value="${escHtml(r.series)}"></div>
     </div>
-    <label>base（外見タグ）</label><textarea data-r="base" rows="2" class="tagcomp">${escHtml(r.base)}</textarea>
-    <label>説明</label><textarea data-r="description" rows="2">${escHtml(r.description)}</textarea>
+    <label>base（外見タグ）</label><textarea data-r="base" rows="${LLM_TA_ROWS}" class="tagcomp">${escHtml(r.base)}</textarea>
+    <label>説明</label><textarea data-r="description" rows="${LLM_TA_ROWS}">${escHtml(r.description)}</textarea>
     <label>服装パターン（key / タグ / メモ）</label>
     <div data-outfits>${Object.entries(r.outfits || {}).map(([k, v]) => `
       <div class="llm-outfit-row">
@@ -68,7 +68,7 @@ function llmResultHtml(req) {
       <div style="flex:0 0 180px"><label>key</label><input type="text" data-r="key" value="${escHtml(r.key)}"></div>
       <div><label>メモ</label><input type="text" data-r="note" value="${escHtml(r.note)}"></div>
     </div>
-    <label>タグ</label><textarea data-r="tags" rows="2" class="tagcomp">${escHtml(r.tags)}</textarea>`;
+    <label>タグ</label><textarea data-r="tags" rows="${LLM_TA_ROWS}" class="tagcomp">${escHtml(r.tags)}</textarea>`;
   return `
     <div class="row">
       <div style="flex:0 0 180px"><label>id</label><input type="text" data-r="id" value="${escHtml(r.id)}"></div>
@@ -76,8 +76,8 @@ function llmResultHtml(req) {
       <div style="flex:0 0 140px"><label>カテゴリ</label><select data-r="category">${optionsHtml(categories(), r.category)}</select></div>
       <div><label>メモ</label><input type="text" data-r="notes" value="${escHtml(r.notes)}"></div>
     </div>
-    <label>base</label><textarea data-r="base" rows="2" class="tagcomp">${escHtml(r.base)}</textarea>
-    <label>variations（1行 = 1コマ / 1バリエーション。③ の画像生成は上から順に全行）${r.frames ? `　<span class="hint">指定コマ数 ${r.frames}</span>` : ''}</label><textarea data-r="variations" rows="${Math.max(3, (r.variations || []).length)}" class="tagcomp">${escHtml((r.variations || []).join('\n'))}</textarea>
+    <label>base</label><textarea data-r="base" rows="${LLM_TA_ROWS}" class="tagcomp">${escHtml(r.base)}</textarea>
+    <label>variations（1行 = 1コマ / 1バリエーション。③ の画像生成は上から順に全行）${r.frames ? `　<span class="hint">指定コマ数 ${r.frames}</span>` : ''}</label><textarea data-r="variations" rows="${Math.max(LLM_TA_ROWS, (r.variations || []).length)}" class="tagcomp">${escHtml((r.variations || []).join('\n'))}</textarea>
     <div class="row">
       <div><label>追加ネガティブ</label><input type="text" data-r="negativeExtra" value="${escHtml(r.negativeExtra)}" class="tagcomp"></div>
       <div style="flex:0 0 150px"><label>既定の服装</label><select data-r="defaultOutfit">${optionsHtml(outfitKeysOf(req.input.characterId), r.defaultOutfit)}</select></div>
@@ -246,8 +246,29 @@ const llmSource = req => ({ type: 'llm', requestId: req.id, request: req.kind ==
   ? [req.input.series, req.input.name, req.input.text].filter(Boolean).join(' / ') : req.input.text,
   model: req.model || '', system: req.usedSystem || '', createdAt: new Date().toISOString() });
 
+// 詳細欄のテキストボックスの高さ。描き直し (🔁 作り直す・作成完了など) で戻らないよう、
+// 手で変えた高さを欄ごと (data-in / data-r) に覚えて描き直した後に当て直す。localStorage にも残す
+const LLM_TA_ROWS = 10;   // 最初の高さ (行)
+const LLM_TA_KEY = 'llmTextareaHeights';
+let llmTaHeights = (() => { try { return JSON.parse(localStorage.getItem(LLM_TA_KEY) || '{}'); } catch { return {}; } })();
+const llmTaKey = ta => ta.dataset.in ? 'in:' + ta.dataset.in : ta.dataset.r ? 'r:' + ta.dataset.r : '';
+function llmSaveTaHeights(el) {
+  let changed = false;
+  el.querySelectorAll('textarea').forEach(ta => {
+    const k = llmTaKey(ta);
+    if (k && ta.style.height && llmTaHeights[k] !== ta.style.height) { llmTaHeights[k] = ta.style.height; changed = true; }
+  });
+  if (changed) try { localStorage.setItem(LLM_TA_KEY, JSON.stringify(llmTaHeights)); } catch { }
+}
+function llmRestoreTaHeights(el) {
+  el.querySelectorAll('textarea').forEach(ta => { const h = llmTaHeights[llmTaKey(ta)]; if (h) ta.style.height = h; });
+}
+// ドラッグで高さを変えたら (描き直しを待たずに) すぐ覚える
+$('llmDetail').addEventListener('mouseup', e => { if (e.target.tagName === 'TEXTAREA') llmSaveTaHeights($('llmDetail')); });
+
 function renderLlmDetail() {
   const el = $('llmDetail');
+  llmSaveTaHeights(el);
   const req = llmSelected();
   if (!req) {
     el.innerHTML = `<div class="llm-empty">
@@ -309,6 +330,7 @@ function renderLlmDetail() {
         ${canGen && req.result ? '<button class="ghost" data-act="free" title="このプロンプトをフリータブに入れて切り替える（シチュは先頭のコマ）">🧪 フリーで試す</button>' : ''}
       </div>
     </section>`;
+  llmRestoreTaHeights(el);
 
   // ① ルール / 指示の呼び出し / 入力欄
   el.querySelector('[data-sys]').addEventListener('change', e => { req.systemId = e.target.value; persistLlmRequests(); });
