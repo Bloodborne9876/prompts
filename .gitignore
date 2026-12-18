@@ -14,3 +14,7 @@ SituationEditor/output/
 
 # API キー (git に入れない)
 SituationEditor/data/secrets.json
+
+# Claude Code の作業用 worktree
+.claude/worktrees/
+SituationEditor/.claude/worktrees/
