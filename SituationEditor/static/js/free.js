@@ -224,33 +224,44 @@ $('frGenerate').onclick = async () => {
     $('frStatus').textContent = `エラー: ${e.message}`;
   }
 };
-// 生成済み画像 (output/ 相対パス) の infotext から、同じ条件で Hires ありの1枚をキューに積む。
-// プロンプトは展開済みのもの (ワイルドカード・LoRA タグ込み) を使うので同じ絵の高解像度版になる。
-// モデルは infotext の Model: (stem) に一致する選択肢、無ければフリータブの選択。Spectrum はフリータブの値
-async function frRegenHires(relPath) {
-  const info = await api.get('/api/imageinfo?path=' + encodeURIComponent(relPath) + '&src=output');
-  const params = info.parameters || '';
+// 生成済み画像の infotext (parameters) → 同じ条件で作り直す /api/generate-free の body と、元画像の情報。
+// プロンプトは展開済みのもの (ワイルドカード・LoRA タグ込み) を使うので、同じ seed なら同じ絵になる。
+// モデルは infotext の Model: (stem) に一致する選択肢、無ければフリータブの選択。Spectrum・顔/手の修正はフリータブの値
+function freeRegenBody(params) {
+  params = params || '';
   const { pos, neg, seed } = parseInfotext(params);
   if (!pos || seed == null) throw new Error('この画像にはプロンプト/seed の情報がありません');
   const meta = params.slice(params.lastIndexOf('\nSteps:') + 1);
   const size = meta.match(/\bSize:\s*(\d+)x(\d+)/);
   const steps = meta.match(/\bSteps:\s*(\d+)/);
   const modelStem = (meta.match(/\bModel:\s*([^,\n]+)/) || [])[1]?.trim();
-  const batchPos = parseInt((meta.match(/\bBatch pos:\s*(\d+)/) || [])[1] || '0', 10);
-  if (/\bHires upscale:/.test(meta) && !confirm('この画像はすでに Hires 済みです。もう一度 Hires ありで生成しますか？')) return false;
-  if (batchPos > 0 && !confirm('この画像は同時生成の2枚目以降なので、seed だけでは同じ絵になりません。それでも生成しますか？')) return false;
   const stemOf = v => v.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
   const opts = Array.from($('frModel').options).map(o => o.value).filter(Boolean);
   const model = (modelStem && opts.find(v => stemOf(v) === modelStem)) || $('frModel').value;
   const body = {
     prompt: pos, negative: neg, count: 1, batchSize: 1,
-    seed: parseInt(seed, 10), hiresFix: true, spectrum: $('frSpectrum').checked, model,
+    seed: parseInt(seed, 10), hiresFix: /\bHires upscale:/.test(meta), spectrum: $('frSpectrum').checked, model,
     faceFix: $('frFaceFix').checked, handFix: $('frHandFix').checked,
   };
   if (size) { body.width = +size[1]; body.height = +size[2]; } else body.size = $('frSize').value;
   if (steps) body.steps = +steps[1];
-  const r = await api.post('/api/generate-free', body);
-  $('frStatus').textContent = `Hires で作り直しをキューに追加しました（seed ${seed}、待機 ${r.queued} 件 / 合計 ${r.total} 枚）`;
+  return {
+    body, seed,
+    hires: body.hiresFix,
+    batchPos: parseInt((meta.match(/\bBatch pos:\s*(\d+)/) || [])[1] || '0', 10),
+    // すでにかかっている Detailer (infotext の ADetailer model)
+    detailers: [...meta.matchAll(/\bADetailer model(?: \w+)?:\s*([^,\n]+)/g)].map(m => m[1].trim()),
+  };
+}
+
+// 生成済み画像 (output/ 相対パス) から、同じ条件で Hires ありの1枚をキューに積む
+async function frRegenHires(relPath) {
+  const info = await api.get('/api/imageinfo?path=' + encodeURIComponent(relPath) + '&src=output');
+  const r0 = freeRegenBody(info.parameters);
+  if (r0.hires && !confirm('この画像はすでに Hires 済みです。もう一度 Hires ありで生成しますか？')) return false;
+  if (r0.batchPos > 0 && !confirm('この画像は同時生成の2枚目以降なので、seed だけでは同じ絵になりません。それでも生成しますか？')) return false;
+  const r = await api.post('/api/generate-free', { ...r0.body, hiresFix: true });
+  $('frStatus').textContent = `Hires で作り直しをキューに追加しました（seed ${r0.seed}、待機 ${r.queued} 件 / 合計 ${r.total} 枚）`;
   frPollProgress();
   return true;
 }
