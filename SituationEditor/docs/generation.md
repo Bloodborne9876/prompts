@@ -8,6 +8,14 @@
 - フリータブにはキュー表示 UI (`static/js/free.js` の `renderFrQueue`) がある。停止処理中 (`JOB["stop"]`) の間だけ追加投入は 409 で弾かれる
 - 項目の番号 `GEN_SEQ` は起動後に書き換わるので、ほかのモジュールからは `jobstate.GEN_SEQ` で読む (`from app.jobstate import GEN_SEQ` は古い値のまま)
 
+## 常時 LoRA (`settings.globalLoras`、`app/globallora.py`)
+
+- ターボ・絵柄調整など、すべての生成にかけたい LoRA を `"globalLoras": "<lora:turbo:1>, <lora:style:0.6>"` のように書く (`<lora:>` 以外の文字は無視)。空なら無効
+- `run_generation()` の入口で `apply_global_loras()` が各ジョブの prompt 末尾に ", " 区切りで足すので、レシピ・フリー・作り直し・MCP のどの経路にも効く。ComfyUI ではそのまま `extract_loras()` で Power Lora Loader に入り、infotext・generation_log にも載る
+- プロンプトに同じ名前の LoRA がすでにあれば足さない (infotext からの作り直しで二重にならない。重みはプロンプト側が勝つ)
+- `resolve_jobs()` / `composePrompt()` には入れないので、DryRun やプレビューには出ない。代わりに設定中はヘッダーに「常時LoRA: 名前:重み」のバッジが出る (`static/js/globallora.js`、クリックで設定タブ)
+- `scripts/Invoke-Generate.ps1` はこのキーを知らない。空のときだけ出力互換
+
 ## GPU の排他 (`app/gpu.py` の `GpuGate` / `GPU_GATE`)
 
 LLM と画像生成を同じ GPU で同時に走らせると VRAM が溢れて両方とも桁違いに遅くなる (Strata 90 tok/s → 10 tok/s 台、画像もほぼ停止) ため、`/api/llm/generate` は実行中の画像ジョブ (1枚/1バッチ) の終了を待ってから Strata に投げ、`run_generation()` は LLM の実行中・開始待ちの間と終了後 `LLM_GRACE_SEC` (5秒、件数 N の連続送信の合間に割り込ませないため) は次のジョブを始めない。待機中は進捗の current に「LLM の応答待ち」と出る。画像スコア (ImageScorer) も画像ジョブと同じ扱い (docs/scoring.md)

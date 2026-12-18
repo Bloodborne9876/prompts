@@ -19,6 +19,7 @@
     <button data-tab="gallery">ギャラリー</button>
   </div>
   <span id="status">接続中...</span>
+  <span id="globalLoraBadge" class="glora-badge" style="display:none"></span>
   <button class="ghost" id="restartBtn" style="display:none;font-size:12px;padding:3px 8px;margin-left:8px" title="server.py を再起動する（コード・辞書の変更を読み直す）。start_editor.bat から起動したときだけ使える。生成キューは消える">🔄 再起動</button>
 </header>
 
@@ -493,7 +494,7 @@
 
 <!-- ============ 設定 ============ -->
 <main id="tab-settings">
-  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除 / <code>galleryExtraDirs</code>: ギャラリータブに <code>output/</code> 以外のフォルダも表示する。<code>[{"name": "表示名", "path": "C:\\path\\to\\dir"}, ...]</code> の形式。保存後は再読み込み不要、ギャラリータブの「更新」で反映 / <code>situationCategories</code>: シチュエーションのカテゴリ候補（末尾がどれにも当てはまらないときの受け皿） / <code>llm</code>: 🤖 LLM作成タブの接続先 <code>baseUrl</code>・<code>model</code>・<code>temperature</code>・<code>maxTokens</code>・<code>timeoutSec</code>・<code>variationCount</code>）。ネガティブプリセットはフリータブからも編集できます。</p>
+  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>globalLoras</code>: 常時 LoRA。<code>"&lt;lora:turbo:1&gt;, &lt;lora:style:0.6&gt;"</code> のように書くと、レシピ・フリー・作り直しのすべての生成でプロンプト末尾に足す (同じ名前の LoRA がプロンプトにあれば足さない)。設定中はヘッダーに「常時LoRA」と出る / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除 / <code>galleryExtraDirs</code>: ギャラリータブに <code>output/</code> 以外のフォルダも表示する。<code>[{"name": "表示名", "path": "C:\\path\\to\\dir"}, ...]</code> の形式。保存後は再読み込み不要、ギャラリータブの「更新」で反映 / <code>situationCategories</code>: シチュエーションのカテゴリ候補（末尾がどれにも当てはまらないときの受け皿） / <code>llm</code>: 🤖 LLM作成タブの接続先 <code>baseUrl</code>・<code>model</code>・<code>temperature</code>・<code>maxTokens</code>・<code>timeoutSec</code>・<code>variationCount</code>）。ネガティブプリセットはフリータブからも編集できます。</p>
   <div class="toolbar"><button class="primary" id="setSave">保存</button><span class="hint" id="setHint"></span></div>
   <textarea id="setJson" rows="30" spellcheck="false" style="font-size:12px"></textarea>
 </main>
@@ -517,6 +518,7 @@
 <script src="/static/js/gallery_tagcheck.js"></script>
 <script src="/static/js/gallery_handcheck.js"></script>
 <script src="/static/js/settings.js"></script>
+<script src="/static/js/globallora.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>

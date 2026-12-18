@@ -55,6 +55,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
       settings = await api.get('/api/data/settings');
       $('setJson').value = JSON.stringify(settings, null, 2);
       $('setHint').textContent = 'ディスクから再読込しました';
+      renderGlobalLoraBadge();
       $('setHint').className = 'hint';
       renderSituList(); refreshRecipeTab(); refreshNegPresetSelects(); loadModels();   // テンプレ・backend の変更を反映
     } catch (e) { $('setHint').textContent = '再読込エラー: ' + e.message; $('setHint').className = 'hint error'; }
@@ -72,6 +73,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
 function initAll() {
   renderSituList(); renderFaceList(); renderCharList(); initRecipeTab(); initFreeTab(); renderLlmTab();
   $('setJson').value = JSON.stringify(settings, null, 2);
+  renderGlobalLoraBadge();
 }
 
 // 表情select用の選択肢 (既定/なし + 表情一覧)

@@ -17,7 +17,7 @@ $('setSave').onclick = async () => {
   $('setHint').textContent = '保存しました';
   $('setHint').className = 'hint';
   status('settings.json を保存しました');
-  renderSituList(); renderSteps(); refreshNegPresetSelects();
+  renderSituList(); renderSteps(); refreshNegPresetSelects(); renderGlobalLoraBadge();
 };
 
 // 画面を閉じる前の確認 (settings.confirmBeforeClose が true の場合のみ)

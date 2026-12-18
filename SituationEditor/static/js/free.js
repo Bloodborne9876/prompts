@@ -20,6 +20,7 @@ async function updateSettingsOnDisk(mutate) {
   await api.put('/api/data/settings', latest);
   settings = latest;
   $('setJson').value = JSON.stringify(settings, null, 2);
+  renderGlobalLoraBadge();
 }
 async function negPresetOp(fn, msg) {
   try { await fn(); $('frNegHint').textContent = msg; $('frNegHint').className = 'hint'; }

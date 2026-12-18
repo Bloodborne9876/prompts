@@ -17,6 +17,7 @@ from app.analysis.handcheck import HANDCHECK, handcheck_cfg
 from app.backends.common import save_png, save_png_bytes
 from app.backends.webui import build_payload
 from app.backends.comfy import ComfyError, ComfyV2Client, build_comfy_workflow, build_infotext, comfy_cfg
+from app.globallora import apply_global_loras
 
 
 def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bool = False, batch: int = 1,
@@ -107,6 +108,7 @@ def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bo
 
 def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize=True):
     """finalize=False: 終了時に JOB["running"] を落とさない (キューワーカーが管理する)"""
+    jobs = apply_global_loras(jobs, settings)   # 常時 LoRA (settings.globalLoras)。どの経路の生成にも足す
     title = recipe.get("title", "untitled")
     work_dir = OUTPUT_DIR / title
     if to_test:

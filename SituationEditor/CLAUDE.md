@@ -19,6 +19,7 @@ app/tags.py          タグ辞書 (TAGS)・正規化・候補・tag_fixes
 app/gallery.py       ギャラリー索引
 app/analysis/        BackgroundAnalyzer (base) / CLIP スコア (score) / WD14 タグ確認 (tagcheck)
 app/backends/        comfy (Comfy API v2) / webui / common (PNG 保存)
+app/globallora.py    常時 LoRA (settings.globalLoras を全生成のプロンプトに足す)
 app/recipes.py       resolve_jobs (レシピ → ジョブ)
 app/jobs.py          run_generation / comfy_render / queue_worker
 app/loras.py         LoRA 補完の一覧
@@ -30,7 +31,7 @@ mcp_server.py        MCP サーバー (HTTP API を呼ぶだけ)
 tests/               pytest
 ```
 
-依存は一方向: config → gpu → jobstate → tags → gallery → analysis → backends → recipes → jobs → loras → llm → routers → server。循環 import を作らない。
+依存は一方向: config → gpu → jobstate → tags → gallery → analysis → backends → globallora → recipes → jobs → loras → llm → routers → server。循環 import を作らない。
 
 ## 詳しい説明 (必要なときだけ読む)
 

@@ -19,6 +19,7 @@
 | `free.js` / `situ_wizard.js` | フリータブ / 📝 シチュエーション化 |
 | `gallery.js` / `gallery_score.js` / `gallery_tagcheck.js` | ギャラリー / 📊 スコア / 🎯 狙いタグ確認 |
 | `settings.js` | 設定タブ |
+| `globallora.js` | ヘッダーの「常時LoRA」バッジ (settings.globalLoras が空でないときだけ出る) |
 | `main.js` | 起動 (最後に読む) |
 
 ## タブ
@@ -30,4 +31,4 @@
 - **🤖 LLM作成** — 自然文の依頼をローカルLLMに送り、返った下書きを編集して登録する (docs/llm.md)。「💬 チャット」で自由会話もできる
 - **フリー** — レシピを使わずプロンプト直打ちで生成する WebUI 的モード。ネガティブプリセットの上書き/新規保存/既定化/削除 (`updateSettingsOnDisk()` でディスクの最新 settings に適用して保存)、スタイル(よく使う)プリセットの保存/適用、「📝 シチュエーション化」(直接プロンプトをシチュエーションとして登録。2回目以降は前回との差分タグのみ自動採用)。キュー表示 (`renderFrQueue`)
 - **ギャラリー** — output/ 配下の生成画像を folder/日付/ファイル名で絞り込み表示、選択削除、PNG infotext 表示。「📊 スコア・似た画像」(docs/scoring.md)、「🎯 狙いタグ確認」(docs/tagcheck.md)
-- **設定** — settings.json の直接編集 (品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ)
+- **設定** — settings.json の直接編集 (品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / 常時 LoRA `globalLoras`)
