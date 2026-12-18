@@ -178,5 +178,6 @@ function syncGalHiddenInput() {
 function refreshGalleryView() {
   renderGalTagCloud();
   renderGalTcCloud();
+  renderGalHcSummary();
   renderGallery();
 }

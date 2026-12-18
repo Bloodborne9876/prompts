@@ -13,6 +13,7 @@ from app.gpu import GPU_GATE
 from app.jobstate import GEN_QUEUE, JOB, JOB_LOCK, JOB_RESULTS, LAST_REQUEST, job_result_set, job_results_cancel
 from app.analysis.score import SCORER, scoring_cfg
 from app.analysis.tagcheck import TAGCHECK, tagger_cfg
+from app.analysis.handcheck import HANDCHECK, handcheck_cfg
 from app.backends.common import save_png, save_png_bytes
 from app.backends.webui import build_payload
 from app.backends.comfy import ComfyError, ComfyV2Client, build_comfy_workflow, build_infotext, comfy_cfg
@@ -252,6 +253,8 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
                     SCORER.enqueue(saved_keys)
                 if tagger_cfg(settings).get("auto"):
                     TAGCHECK.enqueue(saved_keys)
+                if handcheck_cfg(settings).get("auto"):
+                    HANDCHECK.enqueue(saved_keys)
             JOB["done"] += len(group) - len(saved)   # 返ってきた画像がバッチ数より少ない場合も進捗は進める
             if generated:
                 avg = (time.time() - t0) / generated

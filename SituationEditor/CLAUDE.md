@@ -43,6 +43,7 @@ tests/               pytest
 | [docs/llm.md](docs/llm.md) | 🤖 LLM作成タブ・タグの正規化・チャット |
 | [docs/scoring.md](docs/scoring.md) | 📊 画像スコア・似た画像 (Issue #1) |
 | [docs/tagcheck.md](docs/tagcheck.md) | 🎯 狙いタグ確認 (Issue #3) |
+| [docs/handcheck.md](docs/handcheck.md) | 🖐 手の崩れの点数化と作り直し (Issue #2) |
 | [docs/mcp.md](docs/mcp.md) | MCP サーバー (説明書は MCP_GUIDE.md) |
 | [docs/testing.md](docs/testing.md) | pytest・画面の確認手順・手動スクリプト |
 

@@ -8,6 +8,7 @@ from app.config import load_settings
 from app.gallery import _GAL_INDEX, _GAL_INDEX_LOCK, _resolve_gallery_path, ensure_gallery_index, gallery_roots
 from app.analysis.score import SCORER
 from app.analysis.tagcheck import TAGCHECK
+from app.analysis.handcheck import HANDCHECK
 
 router = APIRouter()
 
@@ -21,7 +22,9 @@ def api_gallery(rebuild: int = 0):
         gidx = {k: (v.get("tags") or [], v.get("m")) for k, v in _GAL_INDEX.items()}
     SCORER.prune(set(gidx))
     TAGCHECK.prune(set(gidx))
+    HANDCHECK.prune(set(gidx))
     scores = SCORER.lookup(settings)
+    hscores = HANDCHECK.lookup(settings)
     tcheck = TAGCHECK.check_all({k: v[0] for k, v in gidx.items()}, {k: v[1] for k, v in gidx.items()}, settings)
     result = {}
     for root in roots:
@@ -52,6 +55,9 @@ def api_gallery(rebuild: int = 0):
                 tc = tcheck.get(idx_key)
                 if tc:                              # [確かめたタグ数, [[出なかったタグ, 確率], ...]]
                     item["tc"] = tc
+                hc = hscores.get(idx_key)
+                if hc and hc[0] == e.get("m"):     # [手の崩れ度 0〜1, 見つかった手の数]
+                    item["hc"] = [round(hc[1], 3), hc[2]]
                 entries.append(item)
             if entries:
                 result[prefix + folder.name] = entries

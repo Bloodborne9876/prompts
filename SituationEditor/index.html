@@ -397,6 +397,7 @@
     <button class="ghost" id="galTagToggle" title="表示中の画像をタグで絞り込む">🏷 タグ検索</button>
     <button class="ghost" id="galScoreToggle" title="CLIP のスコアで並べ替え・似た画像をまとめる">📊 スコア・似た画像</button>
     <button class="ghost" id="galTcToggle" title="WD14 タガーで、プロンプトに書いたタグが絵に出たか確かめる">🎯 狙いタグ確認</button>
+    <button class="ghost" id="galHcToggle" title="手を検出して切り抜き、タガーで崩れ (bad hands など) を読む。崩れた画像は手の修正をかけて作り直せる">🖐 手の崩れ</button>
     <button class="ghost" id="galCheckAll">全選択</button>
     <button class="ghost" id="galCheckNone">選択解除</button>
     <button class="danger" id="galDeleteSel">選択削除</button>
@@ -460,6 +461,33 @@
     <div id="galTcCloud" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;max-height:110px;overflow-y:auto"></div>
     <div class="hint" style="margin-top:4px">WD14 タガーが絵から読み取ったタグと、プロンプトのタグを突き合わせる。確かめるのはタガーが知っているタグだけ (品質タグ・キャラ名などは数えない)。上の雲は表示中の画像で「出なかった」回数の多いタグ (クリックで絞り込み)。表情・気分のタグは絵に出ていても読み取られにくい。</div>
   </div>
+  <div id="galHcPanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="hint">表示:</label>
+      <select id="galHcFilter">
+        <option value="">全部</option>
+        <option value="bad">崩れ (しきい値以上)</option>
+        <option value="ok">手あり・崩れなし</option>
+        <option value="nohand">手なし</option>
+        <option value="none">未確認</option>
+      </select>
+      <label class="hint" title="手の崩れ度 (0〜1) がこれ以上なら「崩れ」">しきい値:</label>
+      <input type="number" id="galHcTh" value="0.35" min="0.05" max="1" step="0.05" style="width:64px">
+      <label class="hint" style="display:inline-flex;align-items:center;gap:3px;margin:0"><input type="checkbox" id="galHcSort"> 崩れの大きい順</label>
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <button class="ghost" id="galHcRun" title="表示中の画像のうち、まだ確かめていない分を確かめる (CPU で 1 枚数秒)">🖐 表示中を確認</button>
+      <button class="ghost" id="galHcStop" title="確認待ちを取り消す">■</button>
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <select id="galHcRegenMode" title="作り直し方">
+        <option value="fix">手の修正をかけて同じ seed</option>
+        <option value="reseed">手の修正をかけて別の seed</option>
+      </select>
+      <button class="ghost" id="galHcRegen" title="チェックした画像 (無ければ表示中で崩れの画像) を、手の修正 (Hand Detailer) をかけてフリー生成のキューに積む">🔁 作り直す</button>
+      <span class="hint" id="galHcStatus"></span>
+    </div>
+    <div class="hint" id="galHcSummary" style="margin-top:6px"></div>
+    <div class="hint" style="margin-top:4px">手を検出 (hand_yolov8s) して周りを切り抜き、WD14 タガーで bad hands / fewer digits などの確率を読む目安。小さい手・隠れた手は見ない。同じ seed で作り直すと同じ構図のまま手だけ描き直す (Hires 済みなら Hires も)。すでに手の修正がかかった画像・同時生成の2枚目以降は別の seed になる。</div>
+  </div>
   <div id="galGrid" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"></div>
 </main>
 
@@ -487,6 +515,7 @@
 <script src="/static/js/gallery.js"></script>
 <script src="/static/js/gallery_score.js"></script>
 <script src="/static/js/gallery_tagcheck.js"></script>
+<script src="/static/js/gallery_handcheck.js"></script>
 <script src="/static/js/settings.js"></script>
 <script src="/static/js/main.js"></script>
 </body>

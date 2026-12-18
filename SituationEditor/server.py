@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from app import tags as tagdb
 from app.config import OUTPUT_DIR, ROOT, load_settings
 from app.tags import load_tags
-from app.routers import data, gallery, generate, llm, models, scores, system, tagcheck, tags
+from app.routers import data, gallery, generate, handcheck, llm, models, scores, system, tagcheck, tags
 from app.routers.system import RESTART_EXIT_CODE, SERVER_STATE
 
 
@@ -38,7 +38,7 @@ async def no_cache(request, call_next):
     return resp
 
 
-for _r in (tags, models, data, generate, gallery, scores, tagcheck, llm, system):
+for _r in (tags, models, data, generate, gallery, scores, tagcheck, handcheck, llm, system):
     app.include_router(_r.router)
 
 

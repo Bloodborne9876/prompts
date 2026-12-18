@@ -2,7 +2,7 @@
 
 ```
 data/
-  settings.json        API URL / サイズプリセット / 生成パラメータ / ポート / backend / comfy / llm / scoring / tagger
+  settings.json        API URL / サイズプリセット / 生成パラメータ / ポート / backend / comfy / llm / scoring / tagger / handcheck
   characters.json      キャラ定義 (base + 服装パターン outfits + 服装メモ outfitNotes + LLM に渡す説明 description + 任意の source)
   situations.json      シチュエーションライブラリ (category で分類、tags[] でタグ絞り込み可、LLM 由来は source 付き)
   faces.json           表情プリセット (ワイルドカード記法 `__face/xxx__` や `2-5$${a,b,c}` も可)
@@ -18,7 +18,7 @@ data/
   workflows/*.json     ComfyUI の API 形式ワークフロー (docs/comfyui.md)
 recipes/*.json         レシピ = 1作品の設計図
 output/                生成結果 (NN_シチュID/YYYYMMDD_HHMMSS_シード_ハッシュ8桁.png)
-                       .gallery_index.json (タグ索引) / .image_scores.npz (画像スコア・埋め込み) / .image_tags.json (WD14 のタグ確率) もここ
+                       .gallery_index.json (タグ索引) / .image_scores.npz (画像スコア・埋め込み) / .image_tags.json (WD14 のタグ確率) / .image_hands.json (手の検出と崩れタグの確率) もここ
                        フリータブ生成は output/_free/YYYYMMDD/ 配下
 library/               situations.json の可読エクスポート (自動生成)
 ```

@@ -24,7 +24,7 @@ function galScorePanelOpen() { return $('galScorePanel').style.display !== 'none
 
 // filteredGalleryEntries() に 見栄え下限・並び替え を掛けたもの (まとめる前)
 function galScoredEntriesBase() {
-  let entries = galTcFilterEntries(filteredGalleryEntries());
+  let entries = galHcFilterEntries(galTcFilterEntries(filteredGalleryEntries()));
   if (!galScorePanelOpen()) return entries;
   const minAes = parseFloat($('galMinAes').value);
   if (!isNaN(minAes)) entries = entries.filter(e => e.aes != null && e.aes >= minAes);
