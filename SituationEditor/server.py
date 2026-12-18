@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 シチュエーションエディター ローカルサーバー
-  - editor.html の配信・データ/レシピのファイルIO
+  - 画面 (index.html + static/) の配信・データ/レシピのファイルIO
   - タグ補完API (a1111-sd-webui-tagcomplete の辞書を流用、日本語検索対応)
   - 生成エンジン (scripts/Invoke-Generate.ps1 と同一ロジック・出力互換)
 
@@ -58,10 +58,10 @@ app = FastAPI(title="SituationEditor")
 
 @app.middleware("http")
 async def no_cache(request, call_next):
-    # テスト生成は同名ファイルに上書きするため、/output と editor.html はキャッシュさせない
+    # テスト生成は同名ファイルに上書きするため、/output と画面 (index.html・/static) はキャッシュさせない
     resp = await call_next(request)
     if (request.url.path.startswith("/output/") or request.url.path == "/"
-            or request.url.path == "/api/gallery-file"):
+            or request.url.path.startswith("/static/") or request.url.path == "/api/gallery-file"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -3195,7 +3195,7 @@ def _situation_normalize(obj, inp, ctx, settings, warnings):
     }
 
 
-# instr = 「指示」として履歴・登録に残す入力欄 (キャラ・服装の選択は含めない)。editor.html の LLM_INSTR_FIELDS と同じにする
+# instr = 「指示」として履歴・登録に残す入力欄 (キャラ・服装の選択は含めない)。static/js/llm.js の LLM_INSTR_FIELDS と同じにする
 LLM_KINDS = {
     "character": {"schema": _character_schema, "vars": _character_vars, "normalize": _character_normalize,
                   "instr": ("series", "name", "text")},
@@ -3458,7 +3458,10 @@ def api_restart(body: dict = Body(default={})):
 # ---------------------------------------------------------------- 静的配信
 @app.get("/")
 def index():
-    return FileResponse(ROOT / "editor.html")
+    return FileResponse(ROOT / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
 OUTPUT_DIR.mkdir(exist_ok=True)

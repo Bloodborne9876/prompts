@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>シチュエーションエディター</title>
+<link rel="stylesheet" href="/static/editor.css">
+</head>
+<body>
+<header>
+  <h1>シチュエーションエディター</h1>
+  <div class="tabs">
+    <button data-tab="recipes" class="active">レシピ</button>
+    <button data-tab="situations">シチュエーション</button>
+    <button data-tab="faces">表情</button>
+    <button data-tab="characters">キャラ</button>
+    <button data-tab="llm">🤖 LLM作成</button>
+    <button data-tab="settings">設定</button>
+    <button data-tab="free">フリー</button>
+    <button data-tab="gallery">ギャラリー</button>
+  </div>
+  <span id="status">接続中...</span>
+  <button class="ghost" id="restartBtn" style="display:none;font-size:12px;padding:3px 8px;margin-left:8px" title="server.py を再起動する（コード・辞書の変更を読み直す）。start_editor.bat から起動したときだけ使える。生成キューは消える">🔄 再起動</button>
+</header>
+
+<div id="welcome">
+  <p>サーバーからデータを読み込んでいます…</p>
+  <p class="hint">表示されない場合は start_editor.bat でサーバーが起動しているか確認してください</p>
+</div>
+
+<!-- ============ レシピ ============ -->
+<main id="tab-recipes">
+  <div class="toolbar">
+    <select id="recipeSelect" style="min-width:220px"></select>
+    <button class="ghost" id="recipeNew">新規</button>
+    <button class="ghost" id="recipeDup">複製</button>
+    <button class="primary" id="recipeSave">保存</button>
+    <button class="danger" id="recipeDel">削除</button>
+    <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+    <button class="ghost" id="genPlan" title="合成プロンプト一覧をプレビュー欄に表示">📄 DryRun</button>
+    <button class="ghost" id="genLastReq" title="直近にAPIへ送った生リクエストJSONを表示（全履歴は output\作品名\api_log.jsonl）">🔍 API生データ</button>
+    <button class="primary" id="genFull" title="レシピを保存して全step生成">▶ 本生成</button>
+    <button class="ghost" id="genResume" title="既存ファイルをスキップして再開">⏩ 再開</button>
+    <button class="danger" id="genStop">⏹ 停止</button>
+    <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+    <button class="ghost" id="recipeCharReload" title="characters.json をディスクから再読込（キャラタブでの編集や外部エディタでの変更をこのレシピに反映）">🔄 キャラ情報再読込</button>
+    <button class="ghost help-btn" data-help="recipes" title="使い方">❓</button>
+    <span class="hint" id="recipeHint"></span>
+  </div>
+  <div class="row" style="max-width:1200px">
+    <div><label>タイトル（=出力フォルダ名 / ファイル名）</label><input type="text" id="rTitle"></div>
+    <div><label>キャラ</label><input type="text" id="rChar" list="charList" placeholder="id を入力"><datalist id="charList"></datalist></div>
+    <div><label>ネガティブプリセット</label><select id="rNeg"></select></div>
+    <div style="flex:0 0 170px"><label>シード（一括）</label><select id="rSeedMode" title="行ごとに上書きも可能（stepの seed 列）">
+      <option value="random">ランダム</option>
+      <option value="fixed">固定（全画像同一）</option>
+      <option value="increment">インクリメント（+1）</option>
+    </select></div>
+    <div style="flex:0 0 130px"><label>シード値</label><span style="display:flex;gap:2px"><input type="number" id="rSeed" value="-1" style="min-width:0"><button type="button" class="ghost" id="rSeedDice" title="ランダムなシード値を1つ設定" style="padding:4px 8px">🎲</button></span></div>
+    <div style="flex:0 0 130px"><label>HiresFix</label>
+      <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0">
+        <input type="checkbox" id="rHires" style="width:16px;height:16px"> <span class="hint" id="rHiresHint">使用する</span>
+      </span>
+    </div>
+    <div style="flex:0 0 150px"><label>Calibrated Spectrum</label>
+      <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0" title="拡張機能 sd-webui-forge-spectrum。パラメータは settings.json の generation.spectrum">
+        <input type="checkbox" id="rSpectrum" checked style="width:16px;height:16px"> <span class="hint">有効</span>
+      </span>
+    </div>
+    <div data-model-box style="flex:0 0 260px;display:none"><label title="このレシピの生成に使うモデル (レシピに保存)。テンプレのまま = ComfyUI テンプレのモデル">モデル</label><select id="rModel" style="width:100%"></select></div>
+  </div>
+  <div class="total-bar">
+    <span>合計 <span class="num" id="rTotal">0</span> 枚</span>
+    <span id="rTotalNote"></span>
+    <span class="hint" style="margin-left:auto">生成: <code class="cmd" id="rCmd"></code></span>
+  </div>
+  <table id="stepTable">
+    <thead><tr><th></th><th>#</th><th>シチュエーション</th><th>服装</th><th>服装状態</th><th>表情</th><th>枚数</th><th>サイズ</th><th>variation</th><th>シード</th><th>テスト</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="toolbar" style="margin-top:8px">
+    <button class="ghost" id="stepAdd">＋ step 追加</button>
+    <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+    <select id="stepTagFilter" style="min-width:180px"><option value="">タグから一括生成…</option></select>
+    <button class="danger" id="stepTagApply" title="既存の step を全て削除し、選択タグを持つ全シチュエーションをカテゴリ順で置き換えます">🏷 反映</button>
+    <span class="hint" id="stepTagHint"></span>
+    <span class="hint">行をドラッグで並び替え（並び順 = ストーリー進行 = カテゴリ連番）</span>
+  </div>
+  <label>プロンプトプレビュー（選択中 step の先頭 variation で合成）</label>
+  <pre class="preview" id="rPreview">step の行をクリックすると合成結果を表示します</pre>
+  <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
+    <label style="margin:0">生成結果（行の 🧪 = その行を枚数ぶんテスト生成 → output\タイトル\_test\ に保存しつつ表示）</label>
+    <button class="ghost" id="testClear" style="padding:2px 10px">表示クリア</button>
+  </div>
+  <div id="testStatus" class="hint" style="margin:4px 0"></div>
+  <div id="rQueue" style="margin:4px 0;max-width:700px"></div>
+  <div style="height:6px;background:var(--bg3);border-radius:3px;overflow:hidden;margin:4px 0;max-width:700px">
+    <div id="genBar" style="height:100%;width:0%;background:var(--accent);transition:width .4s"></div>
+  </div>
+  <div id="testResults" style="display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 24px"></div>
+</main>
+
+<!-- ============ シチュエーション ============ -->
+<main id="tab-situations">
+  <div class="toolbar" style="margin-bottom:6px">
+    <button class="ghost" id="sTagPromptToggle" type="button">🏷 タグ共通プロンプト編集</button>
+  </div>
+  <div id="sTagPromptPanel" style="display:none;border:1px solid var(--bg3);border-radius:4px;padding:8px;margin-bottom:10px">
+    <div style="font-size:12px;color:var(--fg-dim);margin-bottom:6px">
+      タグを持つ全シチュエーションのプロンプトに自動で合流します（base の前に挿入 / ネガティブは追加ネガティブに合流）。空欄のタグは無視されます。
+    </div>
+    <div id="sTagPromptList"></div>
+    <div class="toolbar" style="margin-top:6px">
+      <button class="primary" id="sTagPromptSave">タグ共通プロンプトを保存</button>
+    </div>
+  </div>
+  <div class="split">
+    <div class="list-pane">
+      <input type="text" id="sFilter" placeholder="検索（名前 / id / タグ）">
+      <select id="sTagFilter"><option value="">すべてのタグ</option></select>
+      <div class="toolbar">
+        <button class="ghost" id="sNew">新規</button>
+        <button class="ghost" id="sDup">複製</button>
+        <button class="primary" id="sSave">保存</button>
+        <button class="ghost help-btn" data-help="situations" title="使い方">❓</button>
+      </div>
+      <div class="item-list" id="sList"></div>
+    </div>
+    <div class="detail-pane" id="sDetail">
+      <div class="row">
+        <div><label>id（ファイル名に使用 / 半角英数）</label><input type="text" id="sId"></div>
+        <div><label>表示名</label><input type="text" id="sName"></div>
+        <div><label>カテゴリ</label><select id="sCategory"></select></div>
+        <div><label>タグ（カンマ区切り / フィルタ用）</label><input type="text" id="sTags"></div>
+      </div>
+      <label>base（このシチュエーション共通のタグ）</label>
+      <textarea id="sBase" rows="3" class="tagcomp"></textarea>
+      <label>variations（1行 = 1バリエーション。{a|b} / __wildcard__ 可）<span class="badge" id="sVarCount"></span> <span class="help-btn" data-help="variations" title="variations の使われ方" style="cursor:pointer">❓</span></label>
+      <textarea id="sVars" rows="14" spellcheck="false" class="tagcomp"></textarea>
+      <div class="row">
+        <div><label>メモ（運用ノート / 生成には使われない）</label><input type="text" id="sNotes"></div>
+        <div style="flex:0 0 280px"><label>追加ネガティブ（このシチュエーションのみ）</label><input type="text" id="sNegExtra" placeholder="例: text, watermark" class="tagcomp"></div>
+      </div>
+      <div class="row">
+        <div><label>既定の服装</label><select id="sOutfit"></select></div>
+        <div><label>既定の表情</label><select id="sFace"></select></div>
+        <div><label>既定サイズ</label><select id="sSize"></select></div>
+        <div><button class="danger" id="sDel">このシチュエーションを削除</button></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ============ 表情 ============ -->
+<main id="tab-faces">
+  <div class="split">
+    <div class="list-pane">
+      <input type="text" id="fFilter" placeholder="検索（名前 / id）">
+      <div class="toolbar">
+        <button class="ghost" id="fNew">新規</button>
+        <button class="ghost" id="fDup">複製</button>
+        <button class="primary" id="fSave">保存</button>
+      </div>
+      <div class="item-list" id="fList"></div>
+    </div>
+    <div class="detail-pane">
+      <div class="row">
+        <div><label>id（半角英数）</label><input type="text" id="fId"></div>
+        <div><label>表示名</label><input type="text" id="fName"></div>
+      </div>
+      <label>タグ（__face/xxx__ などの wildcard も可）</label>
+      <textarea id="fTags" rows="4" class="tagcomp"></textarea>
+      <div class="toolbar"><button class="danger" id="fDel">この表情を削除</button></div>
+      <p class="hint">使われ方: シチュエーションの「既定の表情」または レシピ step の「表情」列で選択。
+        プロンプトではシチュエーションブロックの先頭に挿入される。</p>
+    </div>
+  </div>
+</main>
+
+<!-- ============ キャラ ============ -->
+<main id="tab-characters">
+  <div class="split">
+    <div class="list-pane">
+      <input type="text" id="cFilter" placeholder="検索（id / 作品名）">
+      <div class="toolbar">
+        <button class="ghost" id="cNew">新規</button>
+        <button class="ghost" id="cDup">複製</button>
+        <button class="primary" id="cSave">保存</button>
+        <button class="ghost" id="cReload" title="characters.json をディスクから再読込（外部エディタでの変更を反映。保存していない変更は失われます）">🔄 再読込</button>
+      </div>
+      <div class="item-list" id="cList"></div>
+    </div>
+    <div class="detail-pane" id="cDetail">
+      <div class="row">
+        <div><label>id（ファイル名に使用 / 半角英数）</label><input type="text" id="cId"></div>
+        <div><label>表示名</label><input type="text" id="cName"></div>
+        <div><label>作品</label><input type="text" id="cSeries"></div>
+      </div>
+      <label>base（1girl, solo, LoRA, キャラタグ, 髪・目など固定タグ）</label>
+      <textarea id="cBase" rows="4" class="tagcomp"></textarea>
+      <label>説明（外見・雰囲気の自然文。🤖 LLM作成タブでシチュエーション/服装を依頼するときに LLM へ渡される）</label>
+      <textarea id="cDesc" rows="2"></textarea>
+      <label>服装パターン（key = レシピで指定する名前）</label>
+      <div id="cOutfits"></div>
+      <div class="toolbar">
+        <button class="ghost" id="cOutfitAdd">＋ 服装パターン追加</button>
+        <button class="danger" id="cDel">このキャラを削除</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ============ LLM作成 ============ -->
+<main id="tab-llm">
+  <div class="llm-top">
+    <div class="llm-kinds">
+      <button data-llm-kind="situation" title="キャラ・服装・状況の説明から、シチュエーション（base / variations / 既定の表情・サイズ）を作る">🎬 シチュを作る</button>
+      <button data-llm-kind="character" title="作品名とキャラ名から、外見タグ・服装パターン・説明を作る">👤 キャラを作る</button>
+      <button data-llm-kind="outfit" title="登録済みキャラに足す服装パターンを作る">👗 服装を作る</button>
+      <span class="llm-kinds-sep"></span>
+      <button id="llmChatBtn" title="LLM と自由に会話する（タグの相談・言い回しの相談など）。接続先・モデルは ⚙ と同じ">💬 チャット</button>
+    </div>
+    <span style="margin-left:auto"></span>
+    <span id="llmConnBadge" class="hint" title="クリックで接続の設定を開く">LLM: 未確認</span>
+    <button class="ghost" id="llmSettingsBtn" title="ルール（システムプロンプト）・登録した指示・送信履歴・接続先">⚙ ルール・指示・接続</button>
+    <button class="ghost help-btn" data-help="llm" title="使い方">❓</button>
+  </div>
+  <div class="split llm-split" id="llmMain">
+    <div class="list-pane">
+      <button class="primary" id="llmNew">＋ 新しい依頼</button>
+      <label class="llm-inline" style="font-size:12px"><input type="checkbox" id="llmHideRegistered" checked style="width:16px;height:16px"> 登録済みを隠す</label>
+      <div class="item-list" id="llmList"></div>
+      <button class="ghost" id="llmGenAll" title="作成済み・未登録の結果を、それぞれ ③ の枚数ずつまとめてフリー生成キューに積む">🎨 未登録の結果をまとめて生成</button>
+    </div>
+    <div class="detail-pane" id="llmDetail"></div>
+  </div>
+  <div class="split llm-split" id="llmChatView" style="display:none">
+    <div class="list-pane">
+      <button class="primary" id="lcNew" title="新しい会話を始める（今の会話の「前提」を引き継ぐ）">＋ 新しい会話</button>
+      <div class="item-list" id="lcList"></div>
+    </div>
+    <div class="lc-main">
+      <div class="lc-head">
+        <input type="text" id="lcTitle" placeholder="会話のタイトル（空なら最初の発言から付ける）">
+        <button class="ghost" id="lcSysBtn" title="会話の前提（システムプロンプト）。この会話の全発言の前に LLM に渡す">🧭 前提</button>
+        <button class="danger" id="lcDel" title="この会話を削除">削除</button>
+      </div>
+      <textarea id="lcSystem" rows="3" style="display:none" placeholder="会話の前提（システムプロンプト）。例: あなたは Danbooru タグに詳しいアシスタントです。答えは日本語で、タグは英語の小文字・カンマ区切りで示してください。空なら前提なし"></textarea>
+      <div class="lc-log" id="lcLog"></div>
+      <div class="lc-input">
+        <textarea id="lcInput" rows="3" placeholder="メッセージ（Ctrl+Enter で送信）"></textarea>
+        <div class="lc-btns">
+          <button class="primary" id="lcSend">送信</button>
+          <button class="danger" id="lcStop" style="display:none" title="応答を止める（ここまでの返答は残す）">■ 停止</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="llmSettingsView" class="llm-settings" style="display:none">
+    <div class="toolbar" style="margin-bottom:10px"><button class="ghost" id="llmSettingsBack">← 戻る</button></div>
+    <section class="llm-step">
+      <h4>🔌 接続</h4>
+      <div class="toolbar" style="margin:6px 0">
+        <label class="llm-inline" title="チェックで OpenRouter (settings の llm.openrouter)、外すとローカルLLM (llm.baseUrl)。状態は settings.json の llm.provider に保存"><input type="checkbox" id="llmUseOpenRouter" style="width:16px;height:16px"> ☁ OpenRouter を使う</label>
+        <select id="llmModel" style="min-width:260px;width:auto" title="送信に使うモデル（空 = 設定タブの llm.model / llm.openrouter.model。ローカルでそれも空なら読み込まれている先頭のモデル）"><option value="">（既定のモデル）</option></select>
+        <button class="ghost" id="llmCheck">🔌 接続確認</button>
+      </div>
+      <div>状態: <span id="llmConn" class="hint">未確認</span></div>
+      <div class="hint" style="margin-top:4px">送信先は設定タブの <code>llm.baseUrl</code>（OpenRouter 時は <code>llm.openrouter</code>）。標準ルールの本文は <code>data/llm/*.md</code></div>
+    </section>
+    <div class="toolbar" style="margin:4px 0 8px">
+      <span>以下の種類</span>
+      <select id="lpKind" style="width:auto"><option value="situation">🎬 シチュ</option><option value="character">👤 キャラ</option><option value="outfit">👗 服装</option></select>
+    </div>
+    <section class="llm-step">
+      <h4>📜 ルール（システムプロンプト）</h4>
+      <div class="hint">LLM に毎回渡す決まり事。① の「ルール」で選びます。「標準」は <code>data/llm/&lt;種類&gt;.md</code> の <code>## system</code></div>
+      <div class="toolbar" style="margin:6px 0">
+        <select id="lpSys" style="min-width:260px;width:auto"></select>
+        <button class="ghost" id="lpSysNew" title="標準ルールを下敷きに新しく作る">＋ 新規（標準ルールから）</button>
+        <button class="ghost" id="lpSysDup">⧉ 複製</button>
+        <button class="danger" id="lpSysDel">削除</button>
+      </div>
+      <div id="lpSysEdit"></div>
+    </section>
+    <section class="llm-step">
+      <h4>📚 登録した指示</h4>
+      <div class="lp-list" id="lpInstrList"></div>
+    </section>
+    <section class="llm-step">
+      <h4>🕘 送信履歴 <button class="ghost" id="lpHistClear" style="font-size:12px;padding:2px 8px">この種類の履歴を全消去</button></h4>
+      <div class="hint" style="margin-bottom:4px">LLM に送った指示が自動で残ります（同じ指示は最新の1件にまとめる / 全種類で最大 300 件）</div>
+      <div class="lp-list" id="lpHistList"></div>
+    </section>
+    <section class="llm-step">
+      <h4>🔁 覚えたタグの直し方（全種類共通）</h4>
+      <div class="hint" style="margin-bottom:4px">② の ⚠ 辞書に無いタグ で候補を選ぶ・打ち直す・✕ 消すと自動で覚えます。次から同じタグが返ってきたら同じように直し、LLM のルールにも「このタグの代わりにこれを使う」と渡します（回数の多い順に最大 120 件）。保存先は <code>data/tag_fixes.json</code></div>
+      <div class="lp-list" id="lpFixList"></div>
+    </section>
+  </div>
+</main>
+
+<!-- ============ フリー ============ -->
+<main id="tab-free">
+  <div style="max-width:900px">
+    <label>プロンプト</label>
+    <textarea id="frPrompt" rows="6" class="tagcomp" placeholder="プロンプトを入力（タグ補完対応）"></textarea>
+    <label>ネガティブプロンプト</label>
+    <div class="row" style="align-items:end;gap:8px;margin-bottom:4px">
+      <div style="flex:0 0 180px"><label style="margin:0">プリセット</label><select id="frNegPreset"></select></div>
+      <button class="ghost" id="frNegSave" title="下の欄の内容で、選択中のプリセットを上書き保存（settings.json の negativePresets）">💾 上書き保存</button>
+      <button class="ghost" id="frNegSaveAs" title="下の欄の内容を、名前を付けて新しいプリセットとして保存">＋ 新規保存</button>
+      <button class="ghost" id="frNegDefault" title="選択中のプリセットを既定 (defaultNegative) にする。レシピの新規作成時・フリータブ初期表示で使われる">★ 既定にする</button>
+      <button class="danger" id="frNegDel" title="選択中のプリセットを削除">削除</button>
+      <span class="hint" id="frNegHint"></span>
+    </div>
+    <textarea id="frNeg" rows="3" class="tagcomp"></textarea>
+    <div class="row" style="margin-top:8px;align-items:end;gap:6px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 10px">
+      <div style="flex:0 0 240px"><label style="margin:0">スタイル（よく使う）</label><select id="frStyleSel"></select></div>
+      <div style="flex:0 0 130px"><label style="margin:0">適用位置</label>
+        <select id="frStyleMode"><option value="tail">末尾に追記</option><option value="head">先頭に追記</option><option value="cursor">カーソル位置</option></select>
+      </div>
+      <button class="ghost" id="frStyleApply">適用</button>
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 2px"></span>
+      <button class="ghost" id="frStyleSave" title="現在のプロンプト/ネガティブを名前を付けて保存">＋ 現在を保存</button>
+      <button class="danger" id="frStyleDel" title="選択中のスタイルを削除">削除</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div style="flex:0 0 160px"><label>サイズ</label><select id="frSize"></select></div>
+      <div style="flex:0 0 100px"><label>枚数</label><input type="number" id="frCount" value="1" min="1" max="50" style="width:70px"></div>
+      <div style="flex:0 0 110px"><label title="ComfyUI で1回の生成に何枚まとめるか (枚数をこの単位で分割)。同じバッチ内はワイルドカード展開が共通、2枚目以降は seed 単独で再現不可。シード指定時は無効 (指定 seed で1枚ずつ生成)">同時生成</label><input type="number" id="frBatch" value="1" min="1" max="8" style="width:70px"></div>
+      <div style="flex:0 0 150px"><label>Step数（構図確認用に低めも可）</label>
+        <span style="display:inline-flex;align-items:center;gap:4px">
+          <input type="number" id="frSteps" min="1" max="150" style="width:70px">
+          <button class="ghost" id="frStepsReset" title="既定値に戻す" style="padding:4px 8px">↺</button>
+        </span>
+      </div>
+      <div style="flex:0 0 200px"><label>シード</label>
+        <span style="display:inline-flex;align-items:center;gap:4px">
+          <input type="number" id="frSeed" value="-1" style="width:110px">
+          <button class="ghost" id="frSeedRandom" title="-1（毎回ランダム）にする" style="padding:4px 8px">-1</button>
+          <button class="ghost" id="frSeedDice" title="ランダムなシード値を1つ設定（固定シードで再現可能）" style="padding:4px 8px">🎲</button>
+        </span>
+      </div>
+      <div style="flex:0 0 130px"><label>HiresFix</label>
+        <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0">
+          <input type="checkbox" id="frHires" style="width:16px;height:16px"> <span class="hint">使用する</span>
+        </span>
+      </div>
+      <div style="flex:0 0 150px"><label>Calibrated Spectrum</label>
+        <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0">
+          <input type="checkbox" id="frSpectrum" checked style="width:16px;height:16px"> <span class="hint">有効</span>
+        </span>
+      </div>
+      <div data-model-box style="flex:0 0 260px;display:none"><label title="フリー生成と LLM作成の画像生成に使うモデル (このブラウザに記憶)。テンプレのまま = ComfyUI テンプレのモデル">モデル</label><select id="frModel" style="width:100%"></select></div>
+    </div>
+    <div class="toolbar" style="margin-top:12px">
+      <button class="primary" id="frGenerate" title="生成中なら順番待ちのキューに積まれます（Ctrl+Enter）">▶ 生成キューに追加</button>
+      <button class="danger" id="frStop" title="実行中の生成を中断し、待機中のキューも破棄します">⏹ 停止</button>
+      <button class="ghost" id="frToSitu" title="このプロンプトをシチュエーションに追加（キャラ・品質タグを除外して登録）">📝 シチュエーション化</button>
+      <button class="ghost" id="frSyntaxCheck" title="{}()[] の対応（閉じ忘れ・型違い）をチェックします">🔍 構文チェック</button>
+      <button class="ghost help-btn" data-help="free" title="使い方">❓</button>
+      <span class="hint" id="frHint"></span>
+    </div>
+    <div id="frStatus" class="hint" style="margin:4px 0"></div>
+    <div id="frQueue" style="margin:4px 0;max-width:700px"></div>
+    <div style="height:6px;background:var(--bg3);border-radius:3px;overflow:hidden;margin:4px 0;max-width:700px">
+      <div id="frBar" style="height:100%;width:0%;background:var(--accent);transition:width .4s"></div>
+    </div>
+    <div id="frResults" style="display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 24px"></div>
+  </div>
+</main>
+
+<!-- ============ ギャラリー ============ -->
+<main id="tab-gallery">
+  <div class="toolbar">
+    <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="galByFolder">フォルダ別に表示</label>
+    <select id="galFolder" style="min-width:220px;display:none"></select>
+    <button class="ghost" id="galDatePrev" title="前日">◀</button>
+    <input type="date" id="galDate" style="background:var(--bg2);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:13px">
+    <button class="ghost" id="galDateNext" title="翌日">▶</button>
+    <button class="ghost" id="galDateClear">全日付</button>
+    <button class="ghost" id="galRefresh">🔄 更新</button>
+    <input type="text" id="galSearch" placeholder="ファイル名で絞り込み" style="width:160px">
+    <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+    <button class="ghost" id="galTagToggle" title="表示中の画像をタグで絞り込む">🏷 タグ検索</button>
+    <button class="ghost" id="galScoreToggle" title="CLIP のスコアで並べ替え・似た画像をまとめる">📊 スコア・似た画像</button>
+    <button class="ghost" id="galTcToggle" title="WD14 タガーで、プロンプトに書いたタグが絵に出たか確かめる">🎯 狙いタグ確認</button>
+    <button class="ghost" id="galCheckAll">全選択</button>
+    <button class="ghost" id="galCheckNone">選択解除</button>
+    <button class="danger" id="galDeleteSel">選択削除</button>
+    <button class="danger" id="galDeleteNonHires">表示中の非Hiresを削除</button>
+    <button class="ghost help-btn" data-help="gallery" title="使い方">❓</button>
+    <span class="hint" id="galCount"></span>
+  </div>
+  <div id="galTagPanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="galTagQuery" placeholder="タグ検索：カンマ区切りでAND、-tag で除外（例: 1girl, outdoors, -monochrome）" style="flex:1;min-width:260px">
+      <button class="ghost" id="galTagClear" title="絞り込みを解除">✕ クリア</button>
+      <button class="ghost" id="galTagReindex" title="タグインデックスを作り直す（更新しても反映されないときに）">♻ 再構築</button>
+    </div>
+    <div id="galTagCloud" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;max-height:110px;overflow-y:auto"></div>
+    <div class="hint" style="margin-top:4px">タグクリック: 1回目=含む(AND) → 2回目=除外 → 3回目=解除。チップの✕でそのタグを常時非表示（best quality 等を雲から隠す）、下の「非表示タグ」欄で管理。</div>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
+      <label class="hint" style="flex-shrink:0">非表示タグ（雲に出さない）:</label>
+      <input type="text" id="galTagHidden" placeholder="カンマ区切り（例: best quality, score_7, masterpiece）" style="flex:1">
+    </div>
+  </div>
+  <div id="galScorePanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="hint">並び:</label>
+      <select id="galSort">
+        <option value="new">新しい順</option>
+        <option value="aes">見栄えスコア順</option>
+        <option value="fid">プロンプト一致順</option>
+      </select>
+      <label class="hint" title="見栄えスコアがこれ未満の画像を隠す (空 = 隠さない。未計算の画像も隠れる)">見栄え</label>
+      <input type="number" id="galMinAes" step="0.5" placeholder="下限" style="width:70px">
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="galGroup">似た画像をまとめる</label>
+      <label class="hint" title="この値以上似ていれば同じグループ (0.96 = ほぼ同じ構図だけ / 0.92 = 同じ場面の別ポーズもまとめる / 0.88 = 同じキャラ・シチュ全体)">似ている度</label>
+      <input type="number" id="galSimTh" step="0.01" min="0.5" max="0.99" style="width:70px">
+      <button class="danger" id="galDeleteDupes" title="表示中のグループで、代表 (見栄えスコア最大) 以外を削除">代表以外を削除</button>
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <button class="ghost" id="galScoreRun" title="表示中の画像のうち、まだ計算していない分を計算する">📊 表示中を計算</button>
+      <button class="ghost" id="galScoreStop" title="計算待ちを取り消す">■</button>
+      <span class="hint" id="galScoreStatus"></span>
+    </div>
+    <div id="galGroupBanner" style="display:none;margin-top:6px;align-items:center;gap:8px"></div>
+    <div class="hint" style="margin-top:4px">CLIP で「見栄え」(良い絵/悪い絵を表す文との近さの差) と「一致」(画像とプロンプトの近さ) を出す目安。真っ黒・暗く濁った失敗画像は下位に来るが、白背景のシンプルな絵も低めに出る。<b>手や顔の崩れは分からない</b>ので最後は目で確かめる。カードの ×N を押すと、まとめた画像を全部見られる。</div>
+  </div>
+  <div id="galTcPanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="hint">表示:</label>
+      <select id="galTcFilter">
+        <option value="">全部</option>
+        <option value="miss">出なかったタグあり</option>
+        <option value="miss30">3割以上が出なかった</option>
+        <option value="ok">全部出た</option>
+        <option value="none">未確認</option>
+      </select>
+      <label class="hint" title="このタグをプロンプトに書いたのに絵に出なかった画像だけ (カンマ区切りは どれか)">出なかったタグ:</label>
+      <input type="text" id="galTcTag" class="tagcomp" placeholder="例: sitting, bowing" style="width:200px">
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <button class="ghost" id="galTcRun" title="表示中の画像のうち、まだ確かめていない分を確かめる (CPU で 1 枚 1〜2 秒)">🎯 表示中を確認</button>
+      <button class="ghost" id="galTcStop" title="確認待ちを取り消す">■</button>
+      <span class="hint" id="galTcStatus"></span>
+    </div>
+    <div id="galTcCloud" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;max-height:110px;overflow-y:auto"></div>
+    <div class="hint" style="margin-top:4px">WD14 タガーが絵から読み取ったタグと、プロンプトのタグを突き合わせる。確かめるのはタガーが知っているタグだけ (品質タグ・キャラ名などは数えない)。上の雲は表示中の画像で「出なかった」回数の多いタグ (クリックで絞り込み)。表情・気分のタグは絵に出ていても読み取られにくい。</div>
+  </div>
+  <div id="galGrid" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"></div>
+</main>
+
+<!-- ============ 設定 ============ -->
+<main id="tab-settings">
+  <p class="hint">settings.json を直接編集します（品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / <code>confirmBeforeClose</code>: trueで画面を閉じる前に確認ダイアログを表示 / <code>confirmBeforeDelete</code>: trueで画像ファイル削除（🗑）前に確認ダイアログを表示。既定 false = 確認なしで削除 / <code>galleryExtraDirs</code>: ギャラリータブに <code>output/</code> 以外のフォルダも表示する。<code>[{"name": "表示名", "path": "C:\\path\\to\\dir"}, ...]</code> の形式。保存後は再読み込み不要、ギャラリータブの「更新」で反映 / <code>situationCategories</code>: シチュエーションのカテゴリ候補（末尾がどれにも当てはまらないときの受け皿） / <code>llm</code>: 🤖 LLM作成タブの接続先 <code>baseUrl</code>・<code>model</code>・<code>temperature</code>・<code>maxTokens</code>・<code>timeoutSec</code>・<code>variationCount</code>）。ネガティブプリセットはフリータブからも編集できます。</p>
+  <div class="toolbar"><button class="primary" id="setSave">保存</button><span class="hint" id="setHint"></span></div>
+  <textarea id="setJson" rows="30" spellcheck="false" style="font-size:12px"></textarea>
+</main>
+
+<script src="/static/js/core.js"></script>
+<script src="/static/js/situations.js"></script>
+<script src="/static/js/faces.js"></script>
+<script src="/static/js/characters.js"></script>
+<script src="/static/js/recipes.js"></script>
+<script src="/static/js/lightbox.js"></script>
+<script src="/static/js/help.js"></script>
+<script src="/static/js/generate.js"></script>
+<script src="/static/js/tagcomplete.js"></script>
+<script src="/static/js/llm.js"></script>
+<script src="/static/js/llm_chat.js"></script>
+<script src="/static/js/llm_detail.js"></script>
+<script src="/static/js/free.js"></script>
+<script src="/static/js/situ_wizard.js"></script>
+<script src="/static/js/gallery.js"></script>
+<script src="/static/js/gallery_score.js"></script>
+<script src="/static/js/gallery_tagcheck.js"></script>
+<script src="/static/js/settings.js"></script>
+<script src="/static/js/main.js"></script>
+</body>
+</html>

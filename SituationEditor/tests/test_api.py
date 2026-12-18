@@ -70,3 +70,16 @@ def test_plan_with_draft_situation(client):
     r = client.post("/api/plan", json={"recipe": recipe, "situations": [situ]})
     assert r.status_code == 200
     assert "===== 01___test_situ" in r.text
+
+
+def test_static_files_served_without_cache(client):
+    """index.html が読む css・js がすべて配信され、キャッシュさせない"""
+    import re
+    html = client.get("/").text
+    srcs = re.findall(r'(?:src|href)="(/static/[^"]+)"', html)
+    assert "/static/js/main.js" in srcs and "/static/editor.css" in srcs
+    assert srcs[-1] == "/static/js/main.js"   # 起動は最後
+    for src in srcs:
+        r = client.get(src)
+        assert r.status_code == 200, src
+        assert r.headers.get("cache-control") == "no-store", src
