@@ -101,7 +101,7 @@ data/
   styles.json           フリータブ用のスタイル (よく使うポジ+ネガのプリセット) 保存先
 recipes/*.json         レシピ = 1作品の設計図
 output/                生成結果 (NN_シチュID/YYYYMMDD_HHMMSS_シード_ハッシュ8桁.png)
-                        .gallery_index.json (タグ索引) / .image_scores.npz (画像スコア・埋め込み) もここ
+                        .gallery_index.json (タグ索引) / .image_scores.npz (画像スコア・埋め込み) / .image_tags.json (WD14 のタグ確率) もここ
                         フリータブ生成は output/_free/YYYYMMDD/ 配下
 scripts/               CLI版生成・取り込み・検証・PNGプロンプト抽出スクリプト
 library/               situations.json の可読エクスポート (自動生成)
@@ -131,6 +131,15 @@ settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組み
 - API: `POST /api/scores/analyze` `{items?, force?}` (items 省略でギャラリー全件) / `GET /api/scores/status` / `POST /api/scores/cancel` / `POST /api/scores/groups` `{items, threshold?}` → `{groups: [{rep, members[]}], missing}`。まとめは aes の高い順に見て、既存の代表と cosine ≥ threshold ならそのグループ、無ければ新しい代表 (貪欲法)。`/api/gallery` の各画像に `aes` / `fid` が付く
 - `settings.scoring.auto: true` なら `run_generation()` が保存した画像をすぐ計算キューに積む (既定 false)
 - GUI はギャラリーの `galScoredEntries()` (見栄え下限・並び替え・まとめ)。まとめは表示中の画像のキー列 + しきい値が変わったときだけ `/api/scores/groups` を呼ぶ。似た画像が半分を超えると件数欄に ⚠ (seed 固定や構図指定が強すぎるサイン、Issue #5)。設定は localStorage `situGalScore`
+
+### 狙ったタグが出たかの確認 (Issue #3)
+
+- `server.py` の `TagChecker` / `TAGCHECK`。WD14 タガー (ONNX、`onnxruntime` の CPU で動かすので GPU_GATE は使わない。1枚 1〜2 秒) で画像のタグ確率を出し、`output/.image_tags.json` に「キー → mtime / 確率 0.1 以上のタグ」と語彙 (selected_tags.csv のカテゴリ) をキャッシュする。しきい値を変えても計算し直さない
+- モデルは `settings.tagger.modelDir` (model.onnx と selected_tags.csv のフォルダ。このマシンでは reForge の tagger 拡張が落とした `wd-eva02-large-tagger-v3`) か、空なら `tagger.repo` を HF キャッシュから (無ければダウンロード)。ほかに `threshold` (一般 0.35) / `characterThreshold` (0.85) / `ignore` / `auto` / `threads` (0 = コア数の半分)
+- 照合 (`check_all`): ギャラリー索引のプロンプトのタグを辞書の別名・表記ゆれで正式名に寄せ (`tag_index()["loose"]`)、タガーの語彙にあるもの (レーティング以外) だけ確かめる。`/api/gallery` の画像に `tc: [確かめた数, [[出なかったタグ, 確率], ...]]` が付く
+- API: `POST /api/tagcheck/analyze` / `GET /api/tagcheck/status` / `POST /api/tagcheck/cancel` / `GET /api/tagcheck/image?src=&path=`
+- ImageScorer と TagChecker は共通の土台 `BackgroundAnalyzer` (計算キュー・専用スレッド・状態・キャッシュの出し入れ・prune) を使う。新しい解析を足すときもこれを継承する
+- GUI はギャラリーの「🎯 狙いタグ確認」(`galTcFilterEntries` / `renderGalTcCloud`)。表示中の画像で出なかった回数の多いタグを雲に出し、クリックで絞り込む
 
 ### 生成キュー
 

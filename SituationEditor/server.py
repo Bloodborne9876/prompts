@@ -1257,8 +1257,12 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
                 r = JOB_RESULTS.get(JOB.get("entry_id"))
                 if r:
                     r["images"].append({**img, "src": "output", "path": rel})
-            if saved and scoring_cfg(settings).get("auto"):
-                SCORER.enqueue(["output:" + f.relative_to(OUTPUT_DIR).as_posix() for f, _ in saved])
+            if saved:
+                saved_keys = ["output:" + f.relative_to(OUTPUT_DIR).as_posix() for f, _ in saved]
+                if scoring_cfg(settings).get("auto"):
+                    SCORER.enqueue(saved_keys)
+                if tagger_cfg(settings).get("auto"):
+                    TAGCHECK.enqueue(saved_keys)
             JOB["done"] += len(group) - len(saved)   # 返ってきた画像がバッチ数より少ない場合も進捗は進める
             if generated:
                 avg = (time.time() - t0) / generated
@@ -1488,9 +1492,11 @@ def api_gallery(rebuild: int = 0):
     roots = gallery_roots(settings)
     ensure_gallery_index(bool(rebuild), settings)
     with _GAL_INDEX_LOCK:
-        alive = set(_GAL_INDEX)
-    SCORER.prune(alive)
+        gidx = {k: (v.get("tags") or [], v.get("m")) for k, v in _GAL_INDEX.items()}
+    SCORER.prune(set(gidx))
+    TAGCHECK.prune(set(gidx))
     scores = SCORER.lookup(settings)
+    tcheck = TAGCHECK.check_all({k: v[0] for k, v in gidx.items()}, {k: v[1] for k, v in gidx.items()}, settings)
     result = {}
     for root in roots:
         root_dir = root["dir"]
@@ -1517,6 +1523,9 @@ def api_gallery(rebuild: int = 0):
                     item["aes"] = round(sc[1], 2)
                     if sc[2] is not None:
                         item["fid"] = round(sc[2], 1)
+                tc = tcheck.get(idx_key)
+                if tc:                              # [確かめたタグ数, [[出なかったタグ, 確率], ...]]
+                    item["tc"] = tc
                 entries.append(item)
             if entries:
                 result[prefix + folder.name] = entries
@@ -1644,47 +1653,61 @@ def _letterbox(img, size: int = 224):
     return canvas.resize((size, size), Image.BICUBIC)
 
 
-class ImageScorer:
-    """画像スコアの計算キューとキャッシュ。計算は専用スレッド1本で、モデルは使うときだけ読み込む"""
+class BackgroundAnalyzer:
+    """生成画像を1枚ずつ解析してキャッシュする仕組みの共通部分 (計算キュー・専用スレッド1本・状態・キャッシュの出し入れ)。
+    ImageScorer (CLIP スコア) と TagChecker (WD14 タグ) が使う。サブクラスが決めるもの:
+    - _cfg(): 設定 / _load_file(cfg): キャッシュを self._data に読む / _save_file(): 書く
+    - _process(chunk, cfg): 1チャンク解析して self._data に入れる (例外はキュー全体の中止として扱う)
+    - _wait_reason(): 今は始めないときの理由 (None なら始める) / _unload(): モデルを降ろす
+    self._data は key ("src:相対パス") -> {"m": mtime_ns, ...}"""
+
+    label = "解析"
 
     def __init__(self):
         self._lock = threading.RLock()       # キャッシュ (_data) と状態
         self._cv = threading.Condition(self._lock)
-        self._data: dict = {}                # key -> {"m", "aes", "fid", "emb"(np.float16)}
+        self._data: dict = {}
         self._loaded = False
-        self._model_name = ""
-        self._text_key = ""
         self._dirty = False
         self._pending: list = []
         self._pending_set: set = set()
         self._thread = None
-        self._model = None                   # (model, processor, 計算に使う device, torch, モデル名)
-        self._model_lock = threading.Lock()
-        self._on_gpu = False
+        self._model = None
         self._last_used = 0.0
         self.state = {"running": False, "done": 0, "total": 0, "current": "", "error": "",
                       "modelLoaded": False, "device": ""}
 
+    # ---- サブクラスが決めるもの
+    def _cfg(self, settings: dict = None) -> dict:
+        raise NotImplementedError
+
+    def _load_file(self, cfg: dict):
+        raise NotImplementedError
+
+    def _save_file(self):
+        raise NotImplementedError
+
+    def _process(self, chunk: list, cfg: dict):
+        raise NotImplementedError
+
+    def _wait_reason(self):
+        return None
+
+    def _unload(self):
+        self._model = None
+        self.state.update(modelLoaded=False, device="")
+
     # ---- キャッシュ
-    def _load(self, cfg: dict):
+    def _load(self, cfg: dict = None):
         if self._loaded:
             return
         self._loaded = True
-        self._model_name = cfg["model"]
-        self._text_key = _score_text_key(cfg)
         try:
-            import numpy as np
-            with np.load(SCORE_FILE, allow_pickle=False) as z:
-                if str(z["model"]) != cfg["model"]:
-                    return                   # 別モデルの埋め込みは比べられないので捨てる
-                self._text_key = str(z["textKey"])
-                for k, m, a, f, e in zip(z["keys"], z["m"], z["aes"], z["fid"], z["emb"]):
-                    self._data[str(k)] = {"m": int(m), "aes": float(a),
-                                          "fid": None if f != f else float(f), "emb": e}
+            self._load_file(cfg or self._cfg())
         except FileNotFoundError:
             pass
         except Exception as e:
-            print(f"[score] キャッシュを読めないので作り直します: {e}")
+            print(f"[{self.label}] キャッシュを読めないので作り直します: {e}")
 
     def _save(self):
         """失敗しても (Windows でウイルス対策ソフトが掴んでいるなど) 落とさず、dirty のまま次回に回す"""
@@ -1692,36 +1715,14 @@ class ImageScorer:
             return
         try:
             self._save_file()
+            self._dirty = False
         except Exception as e:
-            print(f"[score] キャッシュを保存できません (次回また保存します): {e}")
-
-    def _save_file(self):
-        import numpy as np
-        keys = list(self._data)
-        dim = next((len(v["emb"]) for v in self._data.values()), 0)
-        tmp = SCORE_FILE.with_name(SCORE_FILE.name + ".tmp.npz")
-        np.savez(tmp,
-                 model=np.array(self._model_name), textKey=np.array(self._text_key),
-                 keys=np.array(keys, dtype=str),
-                 m=np.array([self._data[k]["m"] for k in keys], dtype=np.int64),
-                 aes=np.array([self._data[k]["aes"] for k in keys], dtype=np.float32),
-                 fid=np.array([np.nan if self._data[k]["fid"] is None else self._data[k]["fid"]
-                               for k in keys], dtype=np.float32),
-                 emb=(np.stack([self._data[k]["emb"] for k in keys]).astype(np.float16)
-                      if keys else np.zeros((0, dim), dtype=np.float16)))
-        os.replace(tmp, SCORE_FILE)
-        self._dirty = False
-
-    def lookup(self, settings: dict = None) -> dict:
-        """key -> (mtime_ns, aes, fid)。ギャラリー一覧で今のファイルのものか mtime で確かめて使う"""
-        with self._lock:
-            self._load(scoring_cfg(settings))
-            return {k: (e["m"], e["aes"], e["fid"]) for k, e in self._data.items()}
+            print(f"[{self.label}] キャッシュを保存できません (次回また保存します): {e}")
 
     def prune(self, alive: set):
         """消えた画像のキャッシュを落とす (ギャラリー索引の更新時に呼ぶ)"""
         with self._lock:
-            self._load(scoring_cfg())
+            self._load()
             dead = [k for k in self._data if k not in alive]
             for k in dead:
                 del self._data[k]
@@ -1732,9 +1733,10 @@ class ImageScorer:
 
     # ---- 計算キュー
     def enqueue(self, keys, force: bool = False) -> int:
+        """未計算・画像が書き換わった分を積む (force なら計算済みも)。積んだ数を返す"""
         n = 0
         with self._cv:
-            self._load(scoring_cfg())
+            self._load()
             roots = {r["src"]: r["dir"] for r in gallery_roots()}
             for key in keys:
                 if key in self._pending_set:
@@ -1775,6 +1777,126 @@ class ImageScorer:
     def status(self) -> dict:
         with self._lock:
             return {**self.state, "pending": len(self._pending), "cached": len(self._data)}
+
+    def _read_images(self, chunk, prep):
+        """画像を開いて (key, mtime_ns, prep(画像), ポジティブのタグ文字列) の配列にする"""
+        items = []
+        roots = {r["src"]: r["dir"] for r in gallery_roots()}
+        for key in chunk:
+            p = _score_key_path(key, roots)
+            if not p or not p.exists():
+                continue
+            try:
+                m = p.stat().st_mtime_ns
+                with Image.open(p) as im:
+                    params = im.info.get("parameters", "")
+                    pic = prep(im)
+            except Exception as e:
+                print(f"[{self.label}] 読めない画像: {p}: {e}")
+                continue
+            pos = re.split(r"\n\s*Negative prompt\s*:", params, maxsplit=1)[0] if params else ""
+            items.append((key, m, pic, ", ".join(extract_tags(pos))))
+        return items
+
+    def _worker(self):
+        last_save = time.time()
+        while True:
+            with self._cv:
+                while not self._pending:
+                    self.state.update(running=False, current="")
+                    self._save()
+                    idle = self._cfg().get("idleUnloadSec", 120)
+                    if self._model and time.time() - self._last_used >= idle:
+                        self._unload()
+                    if not self._model:
+                        self._thread = None
+                        return
+                    self._cv.wait(timeout=max(1.0, idle - (time.time() - self._last_used)))
+                self.state["running"] = True
+                reason = self._wait_reason()
+                if reason:
+                    self.state["current"] = reason
+                    self._cv.wait(timeout=2.0)
+                    continue
+                cfg = self._cfg()
+                chunk = self._pending[:max(1, int(cfg.get("batchSize") or 16))]
+                del self._pending[:len(chunk)]
+                self._pending_set.difference_update(chunk)
+            try:
+                self.state["current"] = chunk[-1].partition(":")[2]
+                self._process(chunk, cfg)
+                self._last_used = time.time()
+            except Exception as e:
+                print(f"[{self.label}] 計算エラー: {e}")
+                with self._cv:
+                    self.state["error"] = str(e)
+                    # モデルが読めないなど続けても同じなので残りは捨てる
+                    self.state["total"] -= len(self._pending)
+                    self._pending.clear()
+                    self._pending_set.clear()
+            with self._lock:
+                self.state["done"] += len(chunk)
+                if time.time() - last_save > 10:
+                    self._save()
+                    last_save = time.time()
+
+
+class ImageScorer(BackgroundAnalyzer):
+    """CLIP 埋め込みから見栄え (aes)・プロンプト一致 (fid) を出し、似た画像をまとめる。
+    self._data の値は {"m", "aes", "fid", "emb"(np.float16)}"""
+
+    label = "score"
+
+    def __init__(self):
+        super().__init__()
+        self._model_name = ""
+        self._text_key = ""
+        self._aes_vec = None
+        self._model = None                   # (model, processor, 計算に使う device, torch, モデル名)
+        self._model_lock = threading.Lock()
+        self._on_gpu = False
+
+    def _cfg(self, settings: dict = None) -> dict:
+        return scoring_cfg(settings)
+
+    def _wait_reason(self):
+        # 画像生成の実行中は待つ (ComfyUI と GPU を取り合わない。終わってからまとめて計算する)
+        return "画像生成の終了待ち" if JOB["running"] else None
+
+    # ---- キャッシュ (output/.image_scores.npz)
+    def _load_file(self, cfg: dict):
+        import numpy as np
+        self._model_name = cfg["model"]
+        self._text_key = _score_text_key(cfg)
+        with np.load(SCORE_FILE, allow_pickle=False) as z:
+            if str(z["model"]) != cfg["model"]:
+                return                   # 別モデルの埋め込みは比べられないので捨てる
+            self._text_key = str(z["textKey"])
+            for k, m, a, f, e in zip(z["keys"], z["m"], z["aes"], z["fid"], z["emb"]):
+                self._data[str(k)] = {"m": int(m), "aes": float(a),
+                                      "fid": None if f != f else float(f), "emb": e}
+
+    def _save_file(self):
+        import numpy as np
+        keys = list(self._data)
+        dim = next((len(v["emb"]) for v in self._data.values()), 0)
+        tmp = SCORE_FILE.with_name(SCORE_FILE.name + ".tmp.npz")
+        np.savez(tmp,
+                 model=np.array(self._model_name), textKey=np.array(self._text_key),
+                 keys=np.array(keys, dtype=str),
+                 m=np.array([self._data[k]["m"] for k in keys], dtype=np.int64),
+                 aes=np.array([self._data[k]["aes"] for k in keys], dtype=np.float32),
+                 fid=np.array([np.nan if self._data[k]["fid"] is None else self._data[k]["fid"]
+                               for k in keys], dtype=np.float32),
+                 emb=(np.stack([self._data[k]["emb"] for k in keys]).astype(np.float16)
+                      if keys else np.zeros((0, dim), dtype=np.float16)))
+        os.replace(tmp, SCORE_FILE)
+
+    def lookup(self, settings: dict = None) -> dict:
+        """key -> (mtime_ns, aes, fid)。ギャラリー一覧で今のファイルのものか mtime で確かめて使う"""
+        with self._lock:
+            self._load(self._cfg(settings))
+            return {k: (e["m"], e["aes"], e["fid"]) for k, e in self._data.items()}
 
     # ---- モデル
     # モデルは CPU に読み込んでおき (初回のダウンロードもここ)、計算するときだけ GPU_GATE を握って GPU に載せる。
@@ -1839,7 +1961,7 @@ class ImageScorer:
             f = model.get_text_features(**t).float()
             return torch.nn.functional.normalize(f, dim=-1).cpu().numpy()
 
-    def _aes_vec(self, cfg):
+    def _make_aes_vec(self, cfg):
         import numpy as np
         pos = self._text_emb(cfg["aestheticPositive"])
         neg = self._text_emb(cfg["aestheticNegative"])
@@ -1851,119 +1973,60 @@ class ImageScorer:
         k = aes_vec[1]
         return (sims[:, :k].mean(axis=1) - sims[:, k:].mean(axis=1)) * 100
 
-    def _read_chunk(self, chunk):
-        """画像を開いて (key, mtime_ns, 正方形にした画像, タグ文字列) の配列にする (GPU を握る前に済ませる)"""
-        items = []
-        roots = {r["src"]: r["dir"] for r in gallery_roots()}
-        for key in chunk:
-            p = _score_key_path(key, roots)
-            if not p or not p.exists():
-                continue
-            try:
-                m = p.stat().st_mtime_ns
-                with Image.open(p) as im:
-                    params = im.info.get("parameters", "")
-                    pic = _letterbox(im)
-            except Exception as e:
-                print(f"[score] 読めない画像: {p}: {e}")
-                continue
-            pos = re.split(r"\n\s*Negative prompt\s*:", params, maxsplit=1)[0] if params else ""
-            items.append((key, m, pic, ", ".join(extract_tags(pos))))
-        return items
-
-    def _worker(self):
+    def _process(self, chunk: list, cfg: dict):
         import numpy as np
-        aes_vec = None
-        last_save = time.time()
-        while True:
-            with self._cv:
-                while not self._pending:
-                    self.state.update(running=False, current="")
-                    self._save()
-                    idle = scoring_cfg().get("idleUnloadSec", 120)
-                    if self._model and time.time() - self._last_used >= idle:
-                        self._unload()
-                    if not self._model:
-                        self._thread = None
-                        return
-                    self._cv.wait(timeout=max(1.0, idle - (time.time() - self._last_used)))
-                self.state["running"] = True
-                # 画像生成の実行中は待つ (ComfyUI と GPU を取り合わない。終わってからまとめて計算する)
-                if JOB["running"]:
-                    self.state["current"] = "画像生成の終了待ち"
-                    self._cv.wait(timeout=2.0)
-                    continue
-                cfg = scoring_cfg()
-                chunk = self._pending[:max(1, int(cfg.get("batchSize") or 16))]
-                del self._pending[:len(chunk)]
-                self._pending_set.difference_update(chunk)
-            gated = False
-            try:
-                self._ensure_model(cfg)            # 初回のダウンロード・読み込みは GPU を握らずに行う
-                items = self._read_chunk(chunk)
-                self.state["current"] = chunk[-1].partition(":")[2]
-                if self._model[2] != "cpu":
-                    if GPU_GATE.llm_holds():
-                        self.state["current"] = "LLM の応答待ち (GPU を空けて待機中)"
-                    GPU_GATE.begin_image(lambda: False)
-                    gated = True
-                with self._model_lock:
-                    self._to_device()
-                    model, proc, dev, torch, _ = self._model
-                    text_key = _score_text_key(cfg)
-                    with self._lock:
-                        if self._model_name != cfg["model"]:
-                            self._data.clear()     # 別モデルの埋め込みとは比べられない
-                            self._model_name = cfg["model"]
-                            self._dirty = True
-                        if aes_vec is None or self._text_key != text_key:
-                            aes_vec = self._aes_vec(cfg)
-                        if self._text_key != text_key and self._data:
-                            # 判定の文が変わった: 埋め込みはそのままで aes だけ計算し直す
-                            keys = list(self._data)
-                            embs = np.stack([self._data[k]["emb"] for k in keys])
-                            for k, a in zip(keys, self._aes(embs, aes_vec)):
-                                self._data[k]["aes"] = float(a)
-                            self._dirty = True
-                        self._text_key = text_key
-                    if items:
-                        with torch.no_grad():
-                            px = proc(images=[x[2] for x in items], return_tensors="pt")["pixel_values"]
-                            f = model.get_image_features(pixel_values=px.to(model.device, dtype=model.dtype)).float()
-                            embs = torch.nn.functional.normalize(f, dim=-1).cpu().numpy()
-                        prompts = [x[3] for x in items]
-                        fids = [None] * len(items)
-                        idx = [i for i, t in enumerate(prompts) if t]
-                        if idx:
-                            temb = self._text_emb([prompts[i] for i in idx])
-                            for j, i in enumerate(idx):
-                                fids[i] = float(embs[i] @ temb[j]) * 100
-                        aes = self._aes(embs, aes_vec)
-                        with self._lock:
-                            for (key, m, _, _), e, a, fd in zip(items, embs, aes, fids):
-                                self._data[key] = {"m": m, "aes": float(a), "fid": fd,
-                                                   "emb": e.astype(np.float16)}
-                            self._dirty = True
-                self._last_used = time.time()
-            except Exception as e:
-                print(f"[score] 計算エラー: {e}")
-                with self._cv:
-                    self.state["error"] = str(e)
-                    # モデルが読めないなど続けても同じなので残りは捨てる
-                    self.state["total"] -= len(self._pending)
-                    self._pending.clear()
-                    self._pending_set.clear()
-            finally:
-                if gated:
-                    GPU_GATE.end_image()
-            # LLM が待っていれば、次のチャンクまでの間に VRAM を空ける (llm() 側の free_vram でも降ろす)
+        self._ensure_model(cfg)            # 初回のダウンロード・読み込みは GPU を握らずに行う
+        items = self._read_images(chunk, _letterbox)
+        gated = False
+        if self._model[2] != "cpu":
             if GPU_GATE.llm_holds():
-                self.offload_gpu()
-            with self._lock:
-                self.state["done"] += len(chunk)
-                if time.time() - last_save > 10:
-                    self._save()
-                    last_save = time.time()
+                self.state["current"] = "LLM の応答待ち (GPU を空けて待機中)"
+            GPU_GATE.begin_image(lambda: False)
+            gated = True
+        try:
+            with self._model_lock:
+                self._to_device()
+                model, proc, dev, torch, _ = self._model
+                text_key = _score_text_key(cfg)
+                with self._lock:
+                    if self._model_name != cfg["model"]:
+                        self._data.clear()     # 別モデルの埋め込みとは比べられない
+                        self._model_name = cfg["model"]
+                        self._dirty = True
+                    if self._aes_vec is None or self._text_key != text_key:
+                        self._aes_vec = self._make_aes_vec(cfg)
+                    if self._text_key != text_key and self._data:
+                        # 判定の文が変わった: 埋め込みはそのままで aes だけ計算し直す
+                        keys = list(self._data)
+                        embs = np.stack([self._data[k]["emb"] for k in keys])
+                        for k, a in zip(keys, self._aes(embs, self._aes_vec)):
+                            self._data[k]["aes"] = float(a)
+                        self._dirty = True
+                    self._text_key = text_key
+                if items:
+                    with torch.no_grad():
+                        px = proc(images=[x[2] for x in items], return_tensors="pt")["pixel_values"]
+                        f = model.get_image_features(pixel_values=px.to(model.device, dtype=model.dtype)).float()
+                        embs = torch.nn.functional.normalize(f, dim=-1).cpu().numpy()
+                    prompts = [x[3] for x in items]
+                    fids = [None] * len(items)
+                    idx = [i for i, t in enumerate(prompts) if t]
+                    if idx:
+                        temb = self._text_emb([prompts[i] for i in idx])
+                        for j, i in enumerate(idx):
+                            fids[i] = float(embs[i] @ temb[j]) * 100
+                    aes = self._aes(embs, self._aes_vec)
+                    with self._lock:
+                        for (key, m, _, _), e, a, fd in zip(items, embs, aes, fids):
+                            self._data[key] = {"m": m, "aes": float(a), "fid": fd,
+                                               "emb": e.astype(np.float16)}
+                        self._dirty = True
+        finally:
+            if gated:
+                GPU_GATE.end_image()
+        # LLM が待っていれば、次のチャンクまでの間に VRAM を空ける (llm() 側の free_vram でも降ろす)
+        if GPU_GATE.llm_holds():
+            self.offload_gpu()
 
     # ---- 似た画像のまとめ
     def groups(self, keys: list, threshold: float) -> dict:
@@ -1971,7 +2034,7 @@ class ImageScorer:
         threshold 以上似ていればそのグループに入れ、どれとも似ていなければ新しい代表にする"""
         import numpy as np
         with self._lock:
-            self._load(scoring_cfg())
+            self._load()
             have = [k for k in keys if k in self._data]
             missing = [k for k in keys if k not in self._data]
             have.sort(key=lambda k: -self._data[k]["aes"])
@@ -2032,6 +2095,218 @@ def api_scores_groups(body: dict = Body(...)):
     cfg = scoring_cfg()
     th = float(body.get("threshold") or cfg["similarThreshold"])
     return SCORER.groups(_gallery_keys(body.get("items")), max(0.5, min(th, 0.999)))
+
+
+# ---------------------------------------------------------------- 狙ったタグが出たかの確認 (Issue #3)
+# 生成画像を WD14 タガー (ONNX、CPU で動かすので GPU を取り合わない) にかけ、プロンプトに書いたタグが絵に出ているかを確かめる。
+# 確かめられるのはタガーの語彙 (selected_tags.csv) にある一般タグ・キャラタグだけ (品質タグ・レーティング・語彙に無いものは数えない)。
+# 実体は output/.image_tags.json (キー → mtime / 推定確率 >= TAGCHECK_KEEP_PROB のタグ)。しきい値を変えても計算し直さずに済む
+TAG_CHECK_FILE = OUTPUT_DIR / ".image_tags.json"
+TAGCHECK_KEEP_PROB = 0.1
+TAGGER_DEFAULTS = {
+    "repo": "SmilingWolf/wd-eva02-large-tagger-v3",   # modelDir が空ならこれを HF キャッシュから使う (無ければダウンロード、約 1.2GB)
+    "modelDir": "",              # model.onnx と selected_tags.csv があるフォルダ (WebUI の tagger 拡張が落としたものなど)
+    "threshold": 0.35,           # 一般タグを「出た」とみなす確率
+    "characterThreshold": 0.85,  # キャラタグ
+    "ignore": [],                # 確かめないタグ (絵に出なくてよいもの)
+    "auto": False,               # true: 生成した画像をすぐ確かめる
+    "batchSize": 8,
+    "threads": 0,                # CPU スレッド数 (0 = コア数の半分。画像生成やサーバーの応答を邪魔しないため)
+    "idleUnloadSec": 300,
+}
+
+
+def tagger_cfg(settings: dict = None) -> dict:
+    settings = settings if settings is not None else load_settings()
+    return {**TAGGER_DEFAULTS, **(settings.get("tagger") or {})}
+
+
+class TagChecker(BackgroundAnalyzer):
+    """self._data の値は {"m": mtime_ns, "p": {語彙のタグ名: 確率}}。self._vocab は語彙のタグ名 -> カテゴリ (0 一般 / 4 キャラ / 9 レーティング)"""
+
+    label = "tagcheck"
+
+    def __init__(self):
+        super().__init__()
+        self._vocab: dict = {}
+        self._vocab_loose: dict = {}
+        self._model_name = ""
+
+    def _cfg(self, settings: dict = None) -> dict:
+        return tagger_cfg(settings)
+
+    # ---- キャッシュ (output/.image_tags.json)。語彙も入れておき、モデルを読まずに照合できるようにする
+    def _load_file(self, cfg: dict):
+        raw = json.loads(TAG_CHECK_FILE.read_text(encoding="utf-8"))
+        self._model_name = raw.get("model", "")
+        self._set_vocab(raw.get("vocab") or {})
+        self._data.update(raw.get("data") or {})
+
+    def _save_file(self):
+        tmp = TAG_CHECK_FILE.with_name(TAG_CHECK_FILE.name + ".tmp")
+        tmp.write_text(json.dumps({"model": self._model_name, "vocab": self._vocab, "data": self._data},
+                                  ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, TAG_CHECK_FILE)
+
+    def _set_vocab(self, vocab: dict):
+        self._vocab = vocab
+        self._vocab_loose = {tag_loose_key(n): n for n in vocab}
+
+    # ---- モデル (onnxruntime、CPU)
+    def _model_files(self, cfg: dict):
+        d = (cfg.get("modelDir") or "").strip()
+        if d:
+            onnx, tags = Path(d) / "model.onnx", Path(d) / "selected_tags.csv"
+            if not onnx.exists() or not tags.exists():
+                raise RuntimeError(f"tagger.modelDir に model.onnx / selected_tags.csv がありません: {d}")
+            return onnx, tags, d
+        from huggingface_hub import hf_hub_download
+        self.state["current"] = f"モデルを用意しています: {cfg['repo']} (初回はダウンロード)"
+        return (Path(hf_hub_download(cfg["repo"], "model.onnx")),
+                Path(hf_hub_download(cfg["repo"], "selected_tags.csv")), cfg["repo"])
+
+    def _ensure_model(self, cfg: dict):
+        onnx, tags, name = self._model_files(cfg)
+        if self._model and self._model[3] == name:
+            return self._model
+        import onnxruntime as ort
+        self.state["current"] = f"モデル読み込み中: {name}"
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = int(cfg.get("threads") or 0) or max(1, (os.cpu_count() or 2) // 2)
+        sess = ort.InferenceSession(str(onnx), so, providers=["CPUExecutionProvider"])
+        with open(tags, encoding="utf-8", newline="") as f:
+            rows = [(r["name"], int(r["category"])) for r in csv.DictReader(f)]
+        size = int(sess.get_inputs()[0].shape[1])
+        with self._lock:
+            if self._model_name and self._model_name != name:
+                self._data.clear()           # 別モデルの確率は混ぜない
+                self._dirty = True
+            self._model_name = name
+            self._set_vocab(dict(rows))
+        self._model = (sess, [r[0] for r in rows], size, name)
+        self.state.update(modelLoaded=True, device="cpu")
+        return self._model
+
+    @staticmethod
+    def _prep(img, size: int):
+        """WD14 の入力: 白で正方形に余白付け → size×size、BGR、0-255 の float32 (NHWC)"""
+        import numpy as np
+        img = img.convert("RGBA")
+        bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
+        bg.alpha_composite(img)
+        img = bg.convert("RGB")
+        side = max(img.size)
+        sq = Image.new("RGB", (side, side), (255, 255, 255))
+        sq.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
+        return np.asarray(sq.resize((size, size), Image.BICUBIC), dtype=np.float32)[:, :, ::-1]
+
+    def _process(self, chunk: list, cfg: dict):
+        import numpy as np
+        sess, names, size, _ = self._ensure_model(cfg)
+        items = self._read_images(chunk, lambda im: self._prep(im, size))
+        if not items:
+            return
+        x = np.ascontiguousarray(np.stack([it[2] for it in items]))
+        probs = sess.run(None, {sess.get_inputs()[0].name: x})[0]
+        with self._lock:
+            for (key, m, _, _), p in zip(items, probs):
+                idx = np.nonzero(p >= TAGCHECK_KEEP_PROB)[0]
+                self._data[key] = {"m": m, "p": {names[i]: round(float(p[i]), 3) for i in idx}}
+            self._dirty = True
+
+    # ---- 照合
+    def _vocab_name(self, tag: str, index: dict):
+        """プロンプトのタグ (extract_tags の形: 空白区切り・小文字) → 語彙のタグ名 (無ければ None)。
+        辞書の別名・表記ゆれは正式名に寄せてから引く (例: white hair flower は語彙に無いので数えない)"""
+        k = tag_loose_key(tag)
+        canon = index["loose"].get(k) if index else None
+        for cand in ((tag_loose_key(canon),) if canon else ()) + (k,):
+            name = self._vocab_loose.get(cand)
+            if name:
+                return name
+        return None
+
+    def check_all(self, tags_by_key: dict, mtimes: dict, settings: dict = None) -> dict:
+        """{key: プロンプトのタグ配列} → {key: [確かめた数, [[出なかったタグ, 確率], ...]]} (未計算・古いものは入れない)"""
+        cfg = self._cfg(settings)
+        th, th_char = float(cfg["threshold"]), float(cfg["characterThreshold"])
+        ignore = {tag_loose_key(t.replace(" ", "_").lower()) for t in cfg.get("ignore") or []}
+        index = tag_index() if TAGS else None
+        out, cache = {}, {}
+        with self._lock:
+            self._load(cfg)
+            for key, tags in tags_by_key.items():
+                e = self._data.get(key)
+                if not e or e["m"] != mtimes.get(key):
+                    continue
+                p = e["p"]
+                checked, missed = 0, []
+                for t in tags:
+                    if t not in cache:
+                        cache[t] = self._vocab_name(t.replace(" ", "_"), index)
+                    name = cache[t]
+                    if not name or tag_loose_key(name) in ignore:
+                        continue
+                    cat = self._vocab.get(name, 0)
+                    if cat == 9:                       # general / sensitive / questionable / explicit
+                        continue
+                    checked += 1
+                    prob = p.get(name, 0.0)
+                    if prob < (th_char if cat == 4 else th):
+                        missed.append([name.replace("_", " "), prob])
+                out[key] = [checked, missed]
+        return out
+
+    def detected(self, key: str, settings: dict = None) -> list:
+        """1枚の推定タグ (しきい値以上、確率の高い順) [[タグ, 確率, カテゴリ], ...]"""
+        cfg = self._cfg(settings)
+        with self._lock:
+            self._load(cfg)
+            e = self._data.get(key)
+            if not e:
+                return []
+            rows = []
+            for name, prob in e["p"].items():
+                cat = self._vocab.get(name, 0)
+                if cat != 9 and prob >= (cfg["characterThreshold"] if cat == 4 else cfg["threshold"]):
+                    rows.append([name.replace("_", " "), prob, cat])
+            return sorted(rows, key=lambda r: -r[1])
+
+
+TAGCHECK = TagChecker()
+
+
+@app.post("/api/tagcheck/analyze")
+def api_tagcheck_analyze(body: dict = Body(default={})):
+    """{items: [{src, path}]} (省略時はギャラリーの全画像) のうち、未確認・更新された分を確認キューに積む"""
+    if body.get("items") is not None:
+        keys = _gallery_keys(body["items"])
+    else:
+        ensure_gallery_index()
+        with _GAL_INDEX_LOCK:
+            keys = list(_GAL_INDEX)
+    n = TAGCHECK.enqueue(keys, bool(body.get("force")))
+    return {"queued": n, "status": TAGCHECK.status()}
+
+
+@app.get("/api/tagcheck/status")
+def api_tagcheck_status():
+    return TAGCHECK.status()
+
+
+@app.post("/api/tagcheck/cancel")
+def api_tagcheck_cancel():
+    return {"cancelled": TAGCHECK.cancel(), "status": TAGCHECK.status()}
+
+
+@app.get("/api/tagcheck/image")
+def api_tagcheck_image(path: str, src: str = "output"):
+    """1枚の推定タグ (🔍 の画面用)。{detected: [[タグ, 確率, カテゴリ]], check: [確かめた数, 出なかったタグ]}"""
+    key = f"{src or 'output'}:{path}"
+    with _GAL_INDEX_LOCK:
+        e = dict(_GAL_INDEX.get(key) or {})
+    chk = TAGCHECK.check_all({key: e.get("tags", [])}, {key: e.get("m")}).get(key)
+    return {"detected": TAGCHECK.detected(key), "check": chk}
 
 
 @app.post("/api/plan")

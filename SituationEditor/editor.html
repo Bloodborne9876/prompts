@@ -520,6 +520,7 @@
     <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
     <button class="ghost" id="galTagToggle" title="表示中の画像をタグで絞り込む">🏷 タグ検索</button>
     <button class="ghost" id="galScoreToggle" title="CLIP のスコアで並べ替え・似た画像をまとめる">📊 スコア・似た画像</button>
+    <button class="ghost" id="galTcToggle" title="WD14 タガーで、プロンプトに書いたタグが絵に出たか確かめる">🎯 狙いタグ確認</button>
     <button class="ghost" id="galCheckAll">全選択</button>
     <button class="ghost" id="galCheckNone">選択解除</button>
     <button class="danger" id="galDeleteSel">選択削除</button>
@@ -562,6 +563,26 @@
     </div>
     <div id="galGroupBanner" style="display:none;margin-top:6px;align-items:center;gap:8px"></div>
     <div class="hint" style="margin-top:4px">CLIP で「見栄え」(良い絵/悪い絵を表す文との近さの差) と「一致」(画像とプロンプトの近さ) を出す目安。真っ黒・暗く濁った失敗画像は下位に来るが、白背景のシンプルな絵も低めに出る。<b>手や顔の崩れは分からない</b>ので最後は目で確かめる。カードの ×N を押すと、まとめた画像を全部見られる。</div>
+  </div>
+  <div id="galTcPanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="hint">表示:</label>
+      <select id="galTcFilter">
+        <option value="">全部</option>
+        <option value="miss">出なかったタグあり</option>
+        <option value="miss30">3割以上が出なかった</option>
+        <option value="ok">全部出た</option>
+        <option value="none">未確認</option>
+      </select>
+      <label class="hint" title="このタグをプロンプトに書いたのに絵に出なかった画像だけ (カンマ区切りは どれか)">出なかったタグ:</label>
+      <input type="text" id="galTcTag" class="tagcomp" placeholder="例: sitting, bowing" style="width:200px">
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <button class="ghost" id="galTcRun" title="表示中の画像のうち、まだ確かめていない分を確かめる (CPU で 1 枚 1〜2 秒)">🎯 表示中を確認</button>
+      <button class="ghost" id="galTcStop" title="確認待ちを取り消す">■</button>
+      <span class="hint" id="galTcStatus"></span>
+    </div>
+    <div id="galTcCloud" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;max-height:110px;overflow-y:auto"></div>
+    <div class="hint" style="margin-top:4px">WD14 タガーが絵から読み取ったタグと、プロンプトのタグを突き合わせる。確かめるのはタガーが知っているタグだけ (品質タグ・キャラ名などは数えない)。上の雲は表示中の画像で「出なかった」回数の多いタグ (クリックで絞り込み)。表情・気分のタグは絵に出ていても読み取られにくい。</div>
   </div>
   <div id="galGrid" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"></div>
 </main>
@@ -1694,6 +1715,14 @@ const HELP = {
       <li><b>並び / 見栄え下限</b>: スコア順に並べる。下限を入れると未満の画像と未計算の画像を隠す</li>
       <li><b>似た画像をまとめる</b>: 「似ている度」以上似ている画像を1グループにし、見栄えスコア最大の1枚だけ表示する（既定 0.96 = ほぼ同じ構図、0.92 = 同じ場面の別ポーズまで、0.88 = 同じキャラ・シチュ全体）。×N で全部表示。「代表以外を削除」はまとめた残りを一括削除（要確認）</li>
       <li>設定は settings.json の <code>scoring</code>（<code>model</code> / <code>device</code>: auto・cuda・cpu / <code>auto</code>: true で生成直後に計算 / <code>similarThreshold</code> / <code>aestheticPositive</code>・<code>aestheticNegative</code>: 見栄えの判定に使う文）</li>
+    </ul>
+    <h3>🎯 狙いタグ確認（ボタンで開閉）</h3>
+    <p>WD14 タガー（CPU で動く。1枚 1〜2 秒）が絵から読み取ったタグと、プロンプトのタグを突き合わせる。確かめるのはタガーが知っているタグだけ（品質タグ・キャラ名・語彙に無いタグは数えない）。結果は <code>output/.image_tags.json</code> にキャッシュする。</p>
+    <ul>
+      <li><b>🎯 表示中を確認</b>: 表示中の画像のうち未確認の分を確かめる（途中でも 30 秒ごとに結果を読み直す）</li>
+      <li><b>表示</b>: 出なかったタグあり / 3割以上が出なかった / 全部出た / 未確認 で絞り込む。カードに「外れ 3/15: …」と出る（マウスを載せると読み取りの確率）</li>
+      <li><b>出なかったタグ</b>: そのタグを書いたのに出なかった画像だけにする。雲のタグをクリックしても入る。LLM で作ったコマ（立つ → 座る → おじぎ）が描けているかの確認向け</li>
+      <li>表情・気分のタグ（embarrassed など）は絵に出ていても読み取られにくい。確かめないタグは settings.json の <code>tagger.ignore</code> に書く。しきい値は <code>tagger.threshold</code>（既定 0.35）</li>
     </ul>
     <h3>🏷 タグ検索（常用ではないので既定は非表示。ボタンで開閉）</h3>
     <p>フォルダ/日付/ファイル名で絞り込んだ「表示中」の画像だけが対象（output/ 全体は毎回走査しない）。PNG のプロンプトから抽出したタグは <code>output/.gallery_index.json</code> にキャッシュされ、次回以降は変更のあった画像だけ読み直す。反映がおかしい時だけ「♻ 再構築」でキャッシュを作り直す。</p>
@@ -4143,6 +4172,7 @@ function syncGalHiddenInput() {
 // フォルダ/検索/日付が変わった時用: タグ雲を計算し直してからグリッドを再描画
 function refreshGalleryView() {
   renderGalTagCloud();
+  renderGalTcCloud();
   renderGallery();
 }
 
@@ -4171,7 +4201,7 @@ function galScorePanelOpen() { return $('galScorePanel').style.display !== 'none
 
 // filteredGalleryEntries() に 見栄え下限・並び替え を掛けたもの (まとめる前)
 function galScoredEntriesBase() {
-  let entries = filteredGalleryEntries();
+  let entries = galTcFilterEntries(filteredGalleryEntries());
   if (!galScorePanelOpen()) return entries;
   const minAes = parseFloat($('galMinAes').value);
   if (!isNaN(minAes)) entries = entries.filter(e => e.aes != null && e.aes >= minAes);
@@ -4328,6 +4358,129 @@ $('galDeleteDupes').onclick = async () => {
   if (res) { galExpandGroup = null; await loadGallery(); }
 };
 
+// ============================================================
+// ギャラリー 🎯 狙いタグ確認 (server.py の TagChecker。/api/tagcheck/*)
+// 画像の tc = [確かめたタグ数, [[出なかったタグ, 確率], ...]] (未確認なら無し)
+// ============================================================
+const GAL_TC_KEY = 'situGalTc';
+let galTcPoll = null;
+
+function galTcPanelOpen() { return $('galTcPanel').style.display !== 'none'; }
+
+function galTcFilterEntries(entries) {
+  if (!galTcPanelOpen()) return entries;
+  const mode = $('galTcFilter').value;
+  const want = splitTags($('galTcTag').value).map(normTag).filter(Boolean);
+  if (!mode && !want.length) return entries;
+  return entries.filter(e => {
+    const tc = e.tc;
+    if (mode === 'none') return !tc;
+    if (mode && !tc) return false;
+    if (mode === 'miss' && !tc[1].length) return false;
+    if (mode === 'miss30' && !(tc[0] && tc[1].length / tc[0] >= 0.3)) return false;
+    if (mode === 'ok' && tc[1].length) return false;
+    if (want.length) {
+      if (!tc) return false;
+      const missed = new Set(tc[1].map(m => normTag(m[0])));
+      if (!want.some(t => missed.has(t))) return false;
+    }
+    return true;
+  });
+}
+
+// 表示範囲 (タグ・日付などの絞り込み後、🎯 の絞り込み前) で「出なかった」回数の多いタグ
+function renderGalTcCloud() {
+  if (!galTcPanelOpen()) return;
+  const cloud = $('galTcCloud');
+  const counts = new Map();
+  let checked = 0, unchecked = 0;
+  for (const e of filteredGalleryEntries()) {
+    if (!e.tc) { unchecked++; continue; }
+    checked++;
+    for (const [t] of e.tc[1]) counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 60);
+  cloud.innerHTML = '';
+  const head = document.createElement('span');
+  head.className = 'hint';
+  head.textContent = `確認済み ${checked} 枚${unchecked ? ` / 未確認 ${unchecked} 枚` : ''}${top.length ? ' — 出なかった回数:' : ''}`;
+  cloud.appendChild(head);
+  const want = new Set(splitTags($('galTcTag').value).map(normTag));
+  for (const [tag, n] of top) {
+    const chip = document.createElement('span');
+    chip.className = 'tagchip' + (want.has(normTag(tag)) ? ' on' : '');
+    chip.title = `${n} 枚で出なかった (${checked ? Math.round(n / checked * 100) : 0}%)。クリックで絞り込み`;
+    chip.innerHTML = `<span></span><span style="opacity:.6">${n}</span>`;
+    chip.firstChild.textContent = tag;
+    chip.style.paddingRight = '9px';
+    chip.onclick = () => {
+      const cur = splitTags($('galTcTag').value).map(normTag).filter(Boolean);
+      const k = normTag(tag);
+      $('galTcTag').value = (cur.includes(k) ? cur.filter(t => t !== k) : [...cur, k]).join(', ');
+      saveGalTcPrefs(); renderGalTcCloud(); renderGallery();
+    };
+    cloud.appendChild(chip);
+  }
+}
+
+function galTcStatusText(st) {
+  if (st.error) return '⚠ ' + st.error;
+  if (st.running) return `確認中 ${st.done}/${st.total}${st.current ? ' — ' + st.current : ''}`;
+  return `確認済み ${st.cached} 枚`;
+}
+
+async function pollGalTc() {
+  clearTimeout(galTcPoll);
+  try {
+    const st = await api.get('/api/tagcheck/status');
+    $('galTcStatus').textContent = galTcStatusText(st);
+    if (st.running) {
+      // 長くかかるので、途中でも 30 秒ごとに結果を読み直す
+      if (Date.now() - (pollGalTc.lastReload || 0) > 30000) { pollGalTc.lastReload = Date.now(); await loadGallery(); }
+      galTcPoll = setTimeout(pollGalTc, 2000); return;
+    }
+    if (galTcPoll !== null) { galTcPoll = null; await loadGallery(); }
+  } catch (e) { $('galTcStatus').textContent = e.message; }
+}
+
+function saveGalTcPrefs() {
+  try {
+    localStorage.setItem(GAL_TC_KEY, JSON.stringify({
+      open: galTcPanelOpen(), filter: $('galTcFilter').value, tag: $('galTcTag').value,
+    }));
+  } catch {}
+}
+(function loadGalTcPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(GAL_TC_KEY) || '{}');
+    if (p.open) $('galTcPanel').style.display = '';
+    if (p.filter) $('galTcFilter').value = p.filter;
+    if (p.tag) $('galTcTag').value = p.tag;
+  } catch {}
+})();
+
+$('galTcToggle').onclick = () => {
+  const panel = $('galTcPanel');
+  panel.style.display = galTcPanelOpen() ? 'none' : '';
+  saveGalTcPrefs();
+  if (galTcPanelOpen()) { pollGalTc(); renderGalTcCloud(); }
+  renderGallery();
+};
+$('galTcFilter').onchange = () => { galExpandGroup = null; saveGalTcPrefs(); renderGallery(); };
+$('galTcTag').addEventListener('change', () => { galExpandGroup = null; saveGalTcPrefs(); renderGalTcCloud(); renderGallery(); });
+$('galTcRun').onclick = async () => {
+  const items = filteredGalleryEntries().map(e => ({ src: e.src || 'output', path: e.path }));
+  if (!items.length) { alert('表示中の画像がありません'); return; }
+  try {
+    const res = await api.post('/api/tagcheck/analyze', { items });
+    $('galTcStatus').textContent = res.queued ? `${res.queued} 枚を確認に回しました` : 'すべて確認済みです';
+    if (res.queued || res.status.running) { pollGalTc.lastReload = Date.now(); galTcPoll = setTimeout(pollGalTc, 1000); }
+  } catch (e) { $('galTcStatus').textContent = '⚠ ' + e.message; }
+};
+$('galTcStop').onclick = async () => {
+  try { const r = await api.post('/api/tagcheck/cancel'); $('galTcStatus').textContent = galTcStatusText(r.status); } catch {}
+};
+
 function renderGallery() {
   const { entries, groupInfo } = galScoredEntries();
   const checked = new Set(galCheckedItems().map(it => it.src + ' ' + it.path));
@@ -4337,7 +4490,7 @@ function renderGallery() {
 
   const btnBase = 'position:absolute;background:rgba(0,0,0,.65);border:none;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:14px;line-height:1';
 
-  entries.forEach(({ path: relPath, src, aes, fid }) => {
+  entries.forEach(({ path: relPath, src, aes, fid, tc }) => {
     src = src || 'output';
     const grp = groupInfo?.get(src + ':' + relPath);
     const url = src === 'output'
@@ -4430,6 +4583,15 @@ function renderGallery() {
       sc.textContent = [aes != null ? `見栄え ${aes.toFixed(1)}` : '', fid != null ? `一致 ${fid.toFixed(0)}` : ''].filter(Boolean).join(' · ');
       sc.title = '見栄え: 良い絵/悪い絵を表す文との近さの差 (大きいほど良い)\n一致: 画像とプロンプトの近さ (×100)';
       card.insertBefore(sc, cap);
+    }
+    // 🎯 出なかったタグ (確かめた数のうち)
+    if (tc && galTcPanelOpen()) {
+      const [n, miss] = tc;
+      const tl = document.createElement('div');
+      tl.style.cssText = 'font-size:11px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + (miss.length ? 'var(--warn, #e0a030)' : 'var(--fg-dim)');
+      tl.textContent = miss.length ? `外れ ${miss.length}/${n}: ` + miss.map(m => m[0]).join(', ') : `全部出た (${n})`;
+      tl.title = miss.length ? '出なかったタグ (読み取りの確率):\n' + miss.map(m => `${m[0]}  ${m[1].toFixed(2)}`).join('\n') : `確かめた ${n} タグがすべて読み取れた`;
+      card.insertBefore(tl, cap);
     }
     if (grp && grp.size > 1 && !galExpandGroup) {
       const gb = document.createElement('button');
