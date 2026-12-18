@@ -10,7 +10,7 @@
     {
       "name": "editor-verify",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-c", "import server, uvicorn; server.TAGS = server.load_tags(); uvicorn.run(server.app, host='127.0.0.1', port=8871, log_level='warning')"],
+      "runtimeArgs": ["-c", "import server, uvicorn; from app import tags; tags.TAGS = tags.load_tags(); uvicorn.run(server.app, host='127.0.0.1', port=8871, log_level='warning')"],
       "port": 8871
     },
     {
