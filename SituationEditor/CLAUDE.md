@@ -39,7 +39,7 @@ tests/               pytest
 | [docs/gui.md](docs/gui.md) | 画面の構成・js ファイルの分け方・各タブ |
 | [docs/data.md](docs/data.md) | data/*.json・recipes・output の中身 |
 | [docs/generation.md](docs/generation.md) | 生成キュー・GPU 排他・WebUI の注意点・出力名・再起動 |
-| [docs/comfyui.md](docs/comfyui.md) | ComfyUI バックエンド・モデル選択・バッチ・LoRA |
+| [docs/comfyui.md](docs/comfyui.md) | ComfyUI バックエンド・モデル選択・顔・手の修正 (Detailer)・バッチ・LoRA |
 | [docs/llm.md](docs/llm.md) | 🤖 LLM作成タブ・タグの正規化・チャット |
 | [docs/scoring.md](docs/scoring.md) | 📊 画像スコア・似た画像 (Issue #1) |
 | [docs/tagcheck.md](docs/tagcheck.md) | 🎯 狙いタグ確認 (Issue #3) |

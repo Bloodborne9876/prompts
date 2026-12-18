@@ -177,9 +177,55 @@ def to_impact_wildcard(text: str) -> str:
     return _DYN_MULTI.sub(lambda m: "{%s$$, $$%s}" % (m.group(1), m.group(2)), text)
 
 
-def build_comfy_workflow(job: dict, settings: dict, hires: bool = False, batch: int = 1):
+DETAILER_ROLES = (("faceDetailer", "face"), ("handDetailer", "hand"))
+
+
+def comfy_bypass_node(wf: dict, nid: str, through: str = "image"):
+    """ノード nid を外し、その出力 0 につながっていた入力を nid の入力 through の接続元につなぎ替える
+    (ComfyUI の「バイパス」と同じ)。出力 0 以外を使っているノードがあればそのまま残す"""
+    src = wf[nid]["inputs"].get(through)
+    if not isinstance(src, list):
+        raise ComfyError(f"ノード {nid} の '{through}' が接続になっていないのでバイパスできません")
+    other = False
+    for x in wf.values():
+        for k, v in x["inputs"].items():
+            if isinstance(v, list) and len(v) == 2 and str(v[0]) == nid:
+                if v[1] == 0:
+                    x["inputs"][k] = list(src)
+                else:
+                    other = True
+    if not other:
+        del wf[nid]
+
+
+def comfy_apply_detailers(wf: dict, roles: dict, detail: dict) -> list:
+    """顔・手の Detailer (settings.comfy.nodes.faceDetailer / handDetailer、FaceDetailer 系ノード) を
+    detail {"face": bool, "hand": bool} で切り替える。オフはバイパス、役割が未設定ならテンプレのまま。
+    → 有効にした Detailer の [(検出モデル名, denoise)] (infotext 用)"""
+    used = []
+    for role, key in DETAILER_ROLES:
+        if not roles.get(role):
+            continue
+        nid, n = comfy_find_node(wf, roles[role])
+        if not detail.get(key):
+            if n is not None:
+                comfy_bypass_node(wf, nid)
+            continue
+        if n is None:
+            raise ComfyError(f"テンプレートに役割 '{role}' のノード ({roles[role]!r}) が見つかりません。"
+                             "settings.comfy.nodes を確認してください")
+        det = n["inputs"].get("bbox_detector")
+        dn = wf.get(str(det[0])) if isinstance(det, list) else None
+        model = Path(str((dn or {}).get("inputs", {}).get("model_name", ""))).name
+        denoise = n["inputs"].get("denoise")
+        used.append((model or role, denoise if not isinstance(denoise, list) else ""))
+    return used
+
+
+def build_comfy_workflow(job: dict, settings: dict, hires: bool = False, batch: int = 1, detail: dict = None):
     """テンプレートに job の値を差し込む → (workflow, meta)。meta は infotext 合成用
     hires=True は settings.comfy.workflowHires のテンプレートを使う (HiresFix ノードはテンプレ側で有効にしておく)
+    detail {"face": bool, "hand": bool} は顔・手の Detailer の有無 (comfy_apply_detailers。None = どちらも外す)
     batch>1 は settings.comfy.nodes.batch のノード (EmptyLatentImage の batch_size) に入れて1ジョブで複数枚生成する。
     ワイルドカードはジョブ単位で1回だけ展開されるので、バッチ内の画像は同じプロンプトになる"""
     cfg = comfy_cfg(settings)
@@ -237,6 +283,7 @@ def build_comfy_workflow(job: dict, settings: dict, hires: bool = False, batch: 
         put("batch", ["value", "batch_size"], int(batch))
     else:
         put("batch", ["value", "batch_size"], 1, required=False)   # テンプレ側の値が 1 以外でも 1 枚に揃える
+    detailers = comfy_apply_detailers(wf, roles, detail or {})
 
     if loras:
         nid, n = node("lora", required=False)
@@ -275,6 +322,7 @@ def build_comfy_workflow(job: dict, settings: dict, hires: bool = False, batch: 
         "width": int(job["width"]), "height": int(job["height"]),
         "hires_upscaler": "",
         "batch": int(batch),
+        "detailers": detailers,
     }
     if hires:
         _, hn = node("hires", required=False)
@@ -309,5 +357,11 @@ def build_infotext(meta: dict, populated: str = "", hires_scale: float = 0, batc
                            ("hires_denoise", "Denoising strength")):
             if meta.get(key) not in ("", None):
                 parts.append(f"{label}: {meta[key]:g}" if isinstance(meta[key], (int, float)) else f"{label}: {meta[key]}")
+    # 顔・手の Detailer。A1111 の ADetailer と同じキー (2つ目以降は " 2nd" などの接尾辞)
+    for i, (model, denoise) in enumerate(meta.get("detailers") or []):
+        sfx = ["", " 2nd", " 3rd"][i] if i < 3 else f" {i + 1}th"
+        parts.append(f"ADetailer model{sfx}: {model}")
+        if isinstance(denoise, (int, float)):
+            parts.append(f"ADetailer denoising strength{sfx}: {denoise:g}")
     parts.append("Version: ComfyUI")
     return f"{prompt}\nNegative prompt: {meta['negative']}\n" + ", ".join(parts)

@@ -24,7 +24,9 @@
       "output": "画像を保存",
       "hiresSteps": "Hires Steps",
       "hiresDenoise": "Hires Denoise",
-      "hiresCfg": "Hires CFG"
+      "hiresCfg": "Hires CFG",
+      "faceDetailer": "Face Detailer",
+      "handDetailer": "Hand Detailer"
     },
     "model": "anima\\tekitoMix_v321.safetensors"
   },

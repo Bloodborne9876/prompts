@@ -20,6 +20,15 @@
 - model を送らない呼び出し (MCP など) はテンプレのまま (settings.json に `comfy.model` があっても使わない。タブの「テンプレのまま」と食い違わないように)
 - 選択肢は `GET /api/models` (ローダーの `/object_info` の一覧)。WebUI バックエンドでは欄を出さない。画面側は `static/js/generate.js` の `loadModels()`
 
+## 顔・手の修正 (ADetailer 相当)
+
+- 両テンプレの最後に Impact Pack の `FaceDetailer` を2つ置いている: VAEDecode (Hires 版は `Hires VAE Decode`) → `Face Detailer` → `Hand Detailer` → `画像を保存`。役割は `settings.comfy.nodes.faceDetailer` / `handDetailer`
+- 切り替え: レシピタブ (`rFaceFix` / `rHandFix` → `recipe.faceFix` / `handFix`)、フリータブ (`frFaceFix` / `frHandFix`。LLM作成の画像生成と「Hires で作り直す」もこれを使う)。`/api/generate-free` は `body.faceFix` / `handFix`、MCP は `face_fix` / `hand_fix`。既定はオフ
+- `comfy_apply_detailers()` (`app/backends/comfy.py`) がオフの Detailer をバイパスする (出力 0 の接続先を `image` 入力の接続元につなぎ替えてノードを消す = ComfyUI のバイパスと同じ)。役割が settings に無ければテンプレのまま
+- 検出は `Face Detector` (bbox/face_yolov8m + SAM) と `Hand Detector` (bbox/hand_yolov8s、SAM なし)。denoise は顔 0.4・手 0.35 (テンプレ側で変える)。steps / cfg / seed / Guide Size / Max Size / BBOX Crop Factor は本体と同じノードにつなぐ。モデルは `差分拡散` (Hires 2パス目と同じく Spectrum パッチ前の LoRA 出力)
+- infotext には A1111 と同じ `ADetailer model: …, ADetailer denoising strength: …` (2つ目は ` 2nd` 付き) を入れる
+- 手は形が根本から崩れているものまでは直らない (描き直す範囲は検出した手の周りだけ。Issue #2)。WebUI バックエンドでは欄を出さない (`/api/models` の supported)
+
 ## バッチ生成
 
 `recipe.batchSize` (フリータブの「同時生成」) > 1 なら、`run_generation()` (`app/jobs.py`) がプロンプト/サイズ/steps/folder が同じで seed がランダム (<0) の連続ジョブをまとめ (seed 指定ジョブはまとめず1枚ずつ)、1ジョブで `batch` ノードに枚数を入れて生成する。バッチ内は先頭ジョブの seed を共有し、infotext に `Batch size` / `Batch pos` を入れる (2枚目以降は seed 単独で再現不可)。ワイルドカード展開もバッチ内で共通。WebUI バックエンドでは無視

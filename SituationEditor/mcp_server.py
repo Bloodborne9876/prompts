@@ -376,9 +376,9 @@ async def llm_generate(kind: str, text: str, character_id: str = "", outfit: str
 
 # ---------------------------------------------------------------- 生成
 async def queue_free(prompt, negative="", size="", count=1, seed=-1, steps=0, hires=False, spectrum=True,
-                     batch_size=1) -> dict:
+                     batch_size=1, face_fix=False, hand_fix=False) -> dict:
     body = {"prompt": prompt, "count": count, "seed": seed, "hiresFix": hires, "spectrum": spectrum,
-            "batchSize": batch_size}
+            "batchSize": batch_size, "faceFix": face_fix, "handFix": hand_fix}
     if negative:
         body["negative"] = negative
     if size:
@@ -391,12 +391,15 @@ async def queue_free(prompt, negative="", size="", count=1, seed=-1, steps=0, hi
 @tool()
 async def generate_free(prompt: str, negative: str = "", size: str = "", count: int = 1, seed: int = -1,
                         steps: int = 0, hires: bool = False, spectrum: bool = True, batch_size: int = 1,
+                        face_fix: bool = False, hand_fix: bool = False,
                         wait: bool = False, timeout_sec: int = 300) -> list:
     """フリー生成 (プロンプト直打ち) をキューに積む。出力は output/_free/YYYYMMDD/。
     negative = ネガティブプリセット名か本文 (空 = 既定プリセット)。size = サイズプリセット名 (list_library sizes)。
     seed >= 0 なら i 枚目が seed+i。steps 0 = 既定。batch_size = 同時生成 (comfyui・seed ランダム時のみ)。
+    face_fix / hand_fix = 顔・手の Detailer (ADetailer 相当、comfyui のみ。少し時間が増える)。
     wait=True なら終わるまで待って画像も返す (wait_job と同じ)。普段は id を受け取って wait_job で待つ"""
-    res = await queue_free(prompt, negative, size, count, seed, steps, hires, spectrum, batch_size)
+    res = await queue_free(prompt, negative, size, count, seed, steps, hires, spectrum, batch_size,
+                           face_fix, hand_fix)
     if not wait:
         return [{"queued": [res["id"]], "waiting": res["queued"], "total": res["total"]}]
     return await wait_job([res["id"]], timeout_sec)
@@ -406,9 +409,11 @@ async def generate_free(prompt: str, negative: str = "", size: str = "", count: 
 async def generate_situation(character: str = "", situation: str = "", request_id: str = "", outfit: str = "",
                              face: str = "", size: str = "", count: int = 1, seed_shared: bool = False,
                              steps: int = 0, hires: bool = False, spectrum: bool = True,
+                             face_fix: bool = False, hand_fix: bool = False,
                              wait: bool = False, timeout_sec: int = 600) -> list:
     """キャラ × シチュ (登録済み situation か LLM 依頼 request_id) の全コマを、各コマ count 枚ずつフリー生成に積む。
-    GUI の LLM作成タブ ③「🎨 画像を生成」と同じ。seed_shared=True なら全コマで i 枚目の seed をそろえる"""
+    GUI の LLM作成タブ ③「🎨 画像を生成」と同じ。seed_shared=True なら全コマで i 枚目の seed をそろえる。
+    face_fix / hand_fix = 顔・手の Detailer (comfyui のみ)"""
     if not situation and not request_id:
         raise EditorError("situation か request_id のどちらかが必要です")
     jobs = await compose_jobs(character, situation, request_id, outfit, face, size)
@@ -417,7 +422,8 @@ async def generate_situation(character: str = "", situation: str = "", request_i
     for j in jobs:
         if not j["prompt"].strip():
             continue
-        res = await queue_free(j["prompt"], j["negative"], j["sizeKey"], count, seed, steps, hires, spectrum)
+        res = await queue_free(j["prompt"], j["negative"], j["sizeKey"], count, seed, steps, hires, spectrum,
+                               face_fix=face_fix, hand_fix=hand_fix)
         ids.append(res["id"])
     if not wait:
         return [{"queued": ids, "frames": len(jobs), "images": len(ids) * count,

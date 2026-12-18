@@ -18,10 +18,12 @@ from app.backends.webui import build_payload
 from app.backends.comfy import ComfyError, ComfyV2Client, build_comfy_workflow, build_infotext, comfy_cfg
 
 
-def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bool = False, batch: int = 1):
-    """batch 枚を1ジョブで生成 → ([(PNGバイト列, infotext), ...], 実seed)。停止要求されたら (None, seed)"""
+def comfy_render(j: dict, settings: dict, work_dir: Path, folder: str, hires: bool = False, batch: int = 1,
+                 detail: dict = None):
+    """batch 枚を1ジョブで生成 → ([(PNGバイト列, infotext), ...], 実seed)。停止要求されたら (None, seed)
+    detail {"face": bool, "hand": bool} は顔・手の Detailer の有無"""
     cfg = comfy_cfg(settings)
-    wf, meta = build_comfy_workflow(j, settings, hires, batch)
+    wf, meta = build_comfy_workflow(j, settings, hires, batch, detail)
     LAST_REQUEST.update(time=time.strftime("%H:%M:%S"), file=folder, payload=wf, infotext="")
     with open(work_dir / "api_log.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps({"file": folder, "payload": wf}, ensure_ascii=False) + "\n")
@@ -144,7 +146,8 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
         saved = []
         if backend == "comfyui":
             use_hires = bool(recipe.get("hiresFix", settings.get("generation", {}).get("enable_hr", False)))
-            results, actual_seed = comfy_render(j, settings, work_dir, folder, use_hires, n)
+            detail = {"face": bool(recipe.get("faceFix")), "hand": bool(recipe.get("handFix"))}
+            results, actual_seed = comfy_render(j, settings, work_dir, folder, use_hires, n, detail)
             if JOB["stop"] or results is None:
                 return None
             for raw, infotext in results[:n]:

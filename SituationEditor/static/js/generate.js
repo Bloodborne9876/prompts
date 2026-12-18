@@ -335,6 +335,8 @@ function refreshModelSelects() {
 async function loadModels() {
   try { modelList = await api.get('/api/models'); } catch { modelList = null; }
   refreshModelSelects();
+  // 顔・手の修正 (Detailer) も comfyui のときだけ出す (/api/models の supported = comfyui)
+  document.querySelectorAll('[data-comfy-box]').forEach(b => { b.style.display = modelList?.supported ? '' : 'none'; });
 }
 $('frModel').addEventListener('change', () => {
   try { localStorage.setItem(FR_MODEL_KEY, $('frModel').value); } catch { }

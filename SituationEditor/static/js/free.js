@@ -214,6 +214,8 @@ $('frGenerate').onclick = async () => {
       seed: parseInt($('frSeed').value, 10) || -1,
       hiresFix: $('frHires').checked,
       spectrum: $('frSpectrum').checked,
+      faceFix: $('frFaceFix').checked,
+      handFix: $('frHandFix').checked,
       model: $('frModel').value,
     });
     $('frStatus').textContent = `キューに追加しました（待機 ${r.queued} 件 / 合計 ${r.total} 枚）`;
@@ -243,6 +245,7 @@ async function frRegenHires(relPath) {
   const body = {
     prompt: pos, negative: neg, count: 1, batchSize: 1,
     seed: parseInt(seed, 10), hiresFix: true, spectrum: $('frSpectrum').checked, model,
+    faceFix: $('frFaceFix').checked, handFix: $('frHandFix').checked,
   };
   if (size) { body.width = +size[1]; body.height = +size[2]; } else body.size = $('frSize').value;
   if (steps) body.steps = +steps[1];

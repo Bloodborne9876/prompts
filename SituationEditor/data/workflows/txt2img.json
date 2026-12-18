@@ -102,11 +102,11 @@
   },
   "6": {
     "inputs": {
-      "model_name": "bbox/face_yolov9c.pt"
+      "model_name": "bbox/face_yolov8m.pt"
     },
     "class_type": "UltralyticsDetectorProvider",
     "_meta": {
-      "title": "Default DetectorProvider"
+      "title": "Face Detector"
     }
   },
   "7": {
@@ -123,7 +123,7 @@
     "inputs": {
       "filename_prefix": "Anima",
       "images": [
-        "48",
+        "82",
         0
       ]
     },
@@ -204,7 +204,7 @@
     "inputs": {
       "strength": 1,
       "model": [
-        "54",
+        "2",
         0
       ]
     },
@@ -397,6 +397,183 @@
     "class_type": "AnimaLayerReplayPatcher",
     "_meta": {
       "title": "Anima Layer Replay Patcher"
+    }
+  },
+  "80": {
+    "inputs": {
+      "model_name": "bbox/hand_yolov8s.pt"
+    },
+    "class_type": "UltralyticsDetectorProvider",
+    "_meta": {
+      "title": "Hand Detector"
+    }
+  },
+  "81": {
+    "inputs": {
+      "image": [
+        "48",
+        0
+      ],
+      "model": [
+        "26",
+        0
+      ],
+      "clip": [
+        "2",
+        1
+      ],
+      "vae": [
+        "22",
+        0
+      ],
+      "guide_size": [
+        "40",
+        0
+      ],
+      "guide_size_for": true,
+      "max_size": [
+        "36",
+        0
+      ],
+      "seed": [
+        "38",
+        0
+      ],
+      "steps": [
+        "39",
+        0
+      ],
+      "cfg": [
+        "41",
+        0
+      ],
+      "sampler_name": "er_sde",
+      "scheduler": "beta",
+      "positive": [
+        "42",
+        0
+      ],
+      "negative": [
+        "45",
+        0
+      ],
+      "denoise": 0.4,
+      "feather": 5,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "bbox_threshold": 0.5,
+      "bbox_dilation": 10,
+      "bbox_crop_factor": [
+        "44",
+        0
+      ],
+      "sam_detection_hint": "center-1",
+      "sam_dilation": 0,
+      "sam_threshold": 0.93,
+      "sam_bbox_expansion": 0,
+      "sam_mask_hint_threshold": 0.7,
+      "sam_mask_hint_use_negative": "False",
+      "drop_size": 10,
+      "bbox_detector": [
+        "6",
+        0
+      ],
+      "wildcard": "",
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 20,
+      "tiled_encode": false,
+      "tiled_decode": false,
+      "sam_model_opt": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "FaceDetailer",
+    "_meta": {
+      "title": "Face Detailer"
+    }
+  },
+  "82": {
+    "inputs": {
+      "image": [
+        "81",
+        0
+      ],
+      "model": [
+        "26",
+        0
+      ],
+      "clip": [
+        "2",
+        1
+      ],
+      "vae": [
+        "22",
+        0
+      ],
+      "guide_size": [
+        "40",
+        0
+      ],
+      "guide_size_for": true,
+      "max_size": [
+        "36",
+        0
+      ],
+      "seed": [
+        "38",
+        0
+      ],
+      "steps": [
+        "39",
+        0
+      ],
+      "cfg": [
+        "41",
+        0
+      ],
+      "sampler_name": "er_sde",
+      "scheduler": "beta",
+      "positive": [
+        "42",
+        0
+      ],
+      "negative": [
+        "45",
+        0
+      ],
+      "denoise": 0.35,
+      "feather": 5,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "bbox_threshold": 0.5,
+      "bbox_dilation": 10,
+      "bbox_crop_factor": [
+        "44",
+        0
+      ],
+      "sam_detection_hint": "center-1",
+      "sam_dilation": 0,
+      "sam_threshold": 0.93,
+      "sam_bbox_expansion": 0,
+      "sam_mask_hint_threshold": 0.7,
+      "sam_mask_hint_use_negative": "False",
+      "drop_size": 10,
+      "bbox_detector": [
+        "80",
+        0
+      ],
+      "wildcard": "",
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 20,
+      "tiled_encode": false,
+      "tiled_decode": false
+    },
+    "class_type": "FaceDetailer",
+    "_meta": {
+      "title": "Hand Detailer"
     }
   }
 }

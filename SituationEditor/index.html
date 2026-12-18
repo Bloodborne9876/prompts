@@ -66,6 +66,12 @@
         <input type="checkbox" id="rSpectrum" checked style="width:16px;height:16px"> <span class="hint">有効</span>
       </span>
     </div>
+    <div data-comfy-box style="flex:0 0 170px;display:none"><label title="ComfyUI テンプレの Face Detailer / Hand Detailer (ADetailer 相当) をかける。検出・denoise などの値はテンプレ側 (settings.comfy.nodes.faceDetailer / handDetailer)">顔・手の修正</label>
+      <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0">
+        <label style="display:inline-flex;align-items:center;gap:3px;margin:0"><input type="checkbox" id="rFaceFix" style="width:16px;height:16px"> <span class="hint">顔</span></label>
+        <label style="display:inline-flex;align-items:center;gap:3px;margin:0"><input type="checkbox" id="rHandFix" style="width:16px;height:16px"> <span class="hint">手</span></label>
+      </span>
+    </div>
     <div data-model-box style="flex:0 0 260px;display:none"><label title="このレシピの生成に使うモデル (レシピに保存)。テンプレのまま = ComfyUI テンプレのモデル">モデル</label><select id="rModel" style="width:100%"></select></div>
   </div>
   <div class="total-bar">
@@ -349,6 +355,12 @@
       <div style="flex:0 0 150px"><label>Calibrated Spectrum</label>
         <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0">
           <input type="checkbox" id="frSpectrum" checked style="width:16px;height:16px"> <span class="hint">有効</span>
+        </span>
+      </div>
+      <div data-comfy-box style="flex:0 0 170px;display:none"><label title="ComfyUI テンプレの Face Detailer / Hand Detailer (ADetailer 相当) をかける。検出・denoise などの値はテンプレ側 (settings.comfy.nodes.faceDetailer / handDetailer)">顔・手の修正</label>
+        <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 0">
+          <label style="display:inline-flex;align-items:center;gap:3px;margin:0"><input type="checkbox" id="frFaceFix" style="width:16px;height:16px"> <span class="hint">顔</span></label>
+          <label style="display:inline-flex;align-items:center;gap:3px;margin:0"><input type="checkbox" id="frHandFix" style="width:16px;height:16px"> <span class="hint">手</span></label>
         </span>
       </div>
       <div data-model-box style="flex:0 0 260px;display:none"><label title="フリー生成と LLM作成の画像生成に使うモデル (このブラウザに記憶)。テンプレのまま = ComfyUI テンプレのモデル">モデル</label><select id="frModel" style="width:100%"></select></div>

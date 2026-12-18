@@ -175,6 +175,9 @@ def api_generate_free(body: dict = Body(...)):
             "title": "_free",
             "spectrum": bool(body.get("spectrum", True)),
             "hiresFix": bool(body.get("hiresFix", False)),
+            # 顔・手の Detailer (comfyui のみ。テンプレの faceDetailer / handDetailer ロール)
+            "faceFix": bool(body.get("faceFix", False)),
+            "handFix": bool(body.get("handFix", False)),
             # 同時生成枚数 (comfyui のみ有効)。枚数を超える値は意味がないので丸める
             "batchSize": max(1, min(int(body.get("batchSize") or 1), count, 8)),
         }

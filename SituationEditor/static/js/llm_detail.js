@@ -384,6 +384,7 @@ async function llmQueueGen(reqs) {
           batchSize: parseInt($('frBatch').value, 10) || 1,
           steps: parseInt($('frSteps').value, 10) || settings.generation.steps,
           seed, hiresFix: $('frHires').checked, spectrum: $('frSpectrum').checked,
+          faceFix: $('frFaceFix').checked, handFix: $('frHandFix').checked,
           model: $('frModel').value,
         });
       } catch (e) { err = errText(e); break outer; }

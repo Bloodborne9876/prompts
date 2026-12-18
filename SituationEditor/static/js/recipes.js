@@ -71,6 +71,8 @@ function selectRecipe(name) {
   $('rSeed').value = (r.seed ?? -1);
   $('rHires').checked = !!r.hiresFix;
   $('rSpectrum').checked = (r.spectrum ?? true);   // 未指定は有効
+  $('rFaceFix').checked = !!r.faceFix;
+  $('rHandFix').checked = !!r.handFix;
   fillModelSelect($('rModel'), r.model);
   syncSeedUi();
   renderSteps();
@@ -142,12 +144,14 @@ function saveRecipeForm() {
   r.seed = Number.isFinite(seed) ? seed : -1;
   r.hiresFix = $('rHires').checked;
   r.spectrum = $('rSpectrum').checked;
+  r.faceFix = $('rFaceFix').checked;
+  r.handFix = $('rHandFix').checked;
   if (modelList && modelList.supported) {   // 一覧が取れていないときは触らない (保存済みの値を消さない)
     if ($('rModel').value) r.model = $('rModel').value; else delete r.model;
   }
   syncSeedUi();
 }
-['rTitle','rChar','rNeg','rSeedMode','rSeed','rHires','rSpectrum','rModel'].forEach(id => $(id).addEventListener('change', () => { saveRecipeForm(); renderSteps(); }));
+['rTitle','rChar','rNeg','rSeedMode','rSeed','rHires','rSpectrum','rFaceFix','rHandFix','rModel'].forEach(id => $(id).addEventListener('change', () => { saveRecipeForm(); renderSteps(); }));
 $('rSeedDice').onclick = () => { $('rSeed').value = Math.floor(Math.random() * 2 ** 32); saveRecipeForm(); renderSteps(); };
 
 // variationFaces は variations の index をキーにした行別上書きなので、

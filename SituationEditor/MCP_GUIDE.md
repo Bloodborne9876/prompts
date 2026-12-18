@@ -98,8 +98,8 @@
 | `llm_generate` | `kind`, `text`, `character_id`, `outfit`, `frames`, `series`, `name`, `category`, `rule`, `provider` | `draft`, `warnings`, `request_id` |
 | `llm_requests` | `kind`, `status`, `limit` | 依頼の一覧 (新しい順) |
 | `llm_get_request` | `request_id` | 依頼1件 |
-| `generate_free` | `prompt`, `negative`, `size`, `count`, `seed`, `steps`, `hires`, `batch_size`, `wait` | `queued` (キュー id) |
-| `generate_situation` | `character`, `situation` / `request_id`, `outfit`, `face`, `size`, `count`, `seed_shared`, `hires`, `wait` | `queued` (コマ数ぶんの id) |
+| `generate_free` | `prompt`, `negative`, `size`, `count`, `seed`, `steps`, `hires`, `face_fix`, `hand_fix`, `batch_size`, `wait` | `queued` (キュー id) |
+| `generate_situation` | `character`, `situation` / `request_id`, `outfit`, `face`, `size`, `count`, `seed_shared`, `hires`, `face_fix`, `hand_fix`, `wait` | `queued` (コマ数ぶんの id) |
 | `run_recipe` | `name`, `mode` (test / step / full), `step` | `queued` |
 | `wait_job` | `ids`, `timeout_sec`, `show_images`, `max_images`, `thumb_size` | 状態・画像 path・seed・縮小画像 |
 | `progress` | なし | キュー全体の進捗・ETA |
@@ -117,7 +117,7 @@
 
 ## 5. 時間と待ち方
 
-- 画像1枚は数秒〜数十秒。Hires (`hires=true`) を使うと数倍かかる。
+- 画像1枚は数秒〜数十秒。Hires (`hires=true`) を使うと数倍かかる。`face_fix` / `hand_fix` (顔・手の描き直し、ADetailer 相当、comfyui のみ) は見つかった顔・手ごとに少し増える。
 - `generate_*` はジョブを積んですぐ返る。続けて `wait_job` を呼ぶ。`timeout_sec` を過ぎると、その時点の途中経過を返す。**生成は続いているので、もう一度 `wait_job` を呼べば続きを待てる**。同じ生成を積み直さないこと。
 - 多めに積むときは `progress` の `eta_sec` を見て、人に目安の時間を伝える。
 - `wait_job` の縮小画像は `max_images` 枚まで (既定 4)。全部見たいときは `images` の path を `get_image` で1枚ずつ見る。
