@@ -15,60 +15,48 @@
       },
       "status": "done",
       "result": {
-        "id": "alisa_nude_white_bg",
-        "name": "白背景・全裸デレ",
+        "id": "alisa_nude_white_bg_maleservice",
+        "name": "アリサ 白背景 男性奉仕",
         "category": "その他",
         "tags": [],
-        "base": "white background, simple background, uncensored, nsfw, nude, upper body, male focus, standing, penis, jitome, sigh, looking at male",
+        "base": "white background, simple background, upper body, standing, male standing, eye contact, jitome, sigh, nsfw, uncensored",
         "variations": [
-          "from side, kissing penis, lips, nuzzle, looking at male",
-          "from side, handjob, fellatio, rapid movements, motion blur, looking at male",
-          "facial, cum, deepthroat, forceful, looking at male",
-          "open mouth, tongue, saliva, cum, sigh, looking at male"
+          "from side, profile, kissing penis, hand on male hip, saliva",
+          "fellation, handjob, hand on penis, saliva, motion blur",
+          "fellation, deepthroat, cum, facial, cum on body, saliva",
+          "open mouth, tongue out, cum in mouth, cum on tongue, facial, sigh"
         ],
-        "negativeExtra": "sound effects, speech bubble, text focus, clothed, detailed background, half-closed eyes",
+        "negativeExtra": "sound effects, speech bubble, text focus, background, scenery, crowd, half-closed eyes",
         "defaultOutfit": "nude",
         "defaultFace": "haji",
         "defaultSize": "portrait_v",
-        "notes": "白背景に上半身のみ。常に男（立っている）へ視線を向け、ジト目でため息。擬音・コマ外テキストは入れない。",
+        "notes": "白背景・上半身のみ。常にジト目で男性を見据え、ため息をつきつつ奉仕する構図。擬音・吹き出しは入れない。男装束ではなく全裸なので露骨な描写も許容。",
         "frames": 0
       },
       "warnings": [
         {
-          "level": "info",
-          "field": "variations[1]",
-          "tag": "from side",
-          "text": "variations[1]: 「side view」を正式名「from side」に置き換えました"
-        },
-        {
-          "level": "info",
-          "field": "variations[1]",
-          "tag": "nuzzle",
-          "text": "variations[1]: 「nuzzling」を正式名「nuzzle」に置き換えました"
-        },
-        {
           "level": "unknown",
           "field": "variations[1]",
-          "tag": "looking at male",
-          "text": "variations[1]: タグ辞書に無い「looking at male」"
-        },
-        {
-          "level": "info",
-          "field": "variations[2]",
-          "tag": "from side",
-          "text": "variations[2]: 「side view」を正式名「from side」に置き換えました"
+          "tag": "hand on male hip",
+          "text": "variations[1]: タグ辞書に無い「hand on male hip」"
         },
         {
           "level": "unknown",
           "field": "variations[2]",
-          "tag": "rapid movements",
-          "text": "variations[2]: タグ辞書に無い「rapid movements」"
+          "tag": "fellation",
+          "text": "variations[2]: タグ辞書に無い「fellation」"
         },
         {
           "level": "unknown",
-          "field": "variations[2]",
-          "tag": "looking at male",
-          "text": "variations[2]: タグ辞書に無い「looking at male」"
+          "field": "variations[3]",
+          "tag": "fellation",
+          "text": "variations[3]: タグ辞書に無い「fellation」"
+        },
+        {
+          "level": "info",
+          "field": "variations[3]",
+          "tag": "cum",
+          "text": "variations[3]: 「cumshot」を正式名「cum」に置き換えました"
         },
         {
           "level": "info",
@@ -78,42 +66,18 @@
         },
         {
           "level": "info",
-          "field": "variations[3]",
-          "tag": "cum",
-          "text": "variations[3]: 「semen」を正式名「cum」に置き換えました"
-        },
-        {
-          "level": "unknown",
-          "field": "variations[3]",
-          "tag": "looking at male",
-          "text": "variations[3]: タグ辞書に無い「looking at male」"
-        },
-        {
-          "level": "info",
           "field": "variations[4]",
-          "tag": "cum",
-          "text": "variations[4]: 「semen」を正式名「cum」に置き換えました"
-        },
-        {
-          "level": "unknown",
-          "field": "variations[4]",
-          "tag": "looking at male",
-          "text": "variations[4]: タグ辞書に無い「looking at male」"
-        },
-        {
-          "level": "info",
-          "field": "base",
-          "tag": "male focus",
-          "text": "base: 「male」を正式名「male focus」に置き換えました"
+          "tag": "facial",
+          "text": "variations[4]: 「cum on face」を正式名「facial」に置き換えました"
         },
         {
           "level": "unknown",
           "field": "base",
-          "tag": "looking at male",
-          "text": "base: タグ辞書に無い「looking at male」"
+          "tag": "male standing",
+          "text": "base: タグ辞書に無い「male standing」"
         }
       ],
-      "raw": "{\"id\":\"alisa_nude_white_bg\",\"name\":\"白背景・全裸デレ\",\"base\":\"white background, simple background, uncensored, nsfw, nude, upper body, male, standing, penis, jitome, sigh, looking at male\",\"negativeExtra\":\"sound effects, speech bubble, text, clothed, detailed background, half closed eyes\",\"notes\":\"白背景に上半身のみ。常に男（立っている）へ視線を向け、ジト目でため息。擬音・コマ外テキストは入れない。\",\"category\":\"その他\",\"variations\":[\"side view, kissing penis, lips, nuzzling, looking at male\",\"side view, handjob, fellatio, rapid movements, motion blur, looking at male\",\"facial, cum on face, semen, deepthroat, forceful, looking at male\",\"open mouth, tongue, saliva, cum, semen, sigh, looking at male\"],\"defaultFace\":\"haji\",\"defaultSize\":\"portrait_v\"}",
+      "raw": "{\"id\":\"alisa_nude_white_bg_maleservice\",\"name\":\"アリサ 白背景 男性奉仕\",\"base\":\"white background, simple background, upper body, standing, male standing, eye contact, jitome, sigh, nsfw, uncensored\",\"negativeExtra\":\"sound effects, speech bubble, text, background, scenery, crowd, half closed eyes\",\"notes\":\"白背景・上半身のみ。常にジト目で男性を見据え、ため息をつきつつ奉仕する構図。擬音・吹き出しは入れない。男装束ではなく全裸なので露骨な描写も許容。\",\"category\":\"その他\",\"variations\":[\"from side, profile, kissing penis, hand on male hip, saliva\",\"fellation, handjob, hand on penis, saliva, motion blur\",\"fellation, deepthroat, cumshot, cum on face, cum on body, saliva\",\"open mouth, tongue out, cum in mouth, cum on tongue, cum on face, sigh\"],\"defaultFace\":\"haji\",\"defaultSize\":\"portrait_v\"}",
       "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
       "error": "",
       "registeredId": "",
