@@ -445,13 +445,26 @@ class GpuGate:
     同時に走ると VRAM が溢れて共有メモリに逃げ、両方とも桁違いに遅くなる (LLM 90 tok/s → 10 tok/s 台、
     画像もほぼ止まる)。画像生成は1ジョブ (1枚 / 1バッチ) 単位で区切り、LLM を優先する:
     - LLM は実行中の画像ジョブが終わるのを待ってから問い合わせる
-    - 画像ジョブは LLM の実行中・開始待ちの間と、終了後 LLM_GRACE_SEC 秒は始めない"""
+    - 画像ジョブは LLM の実行中・開始待ちの間と、終了後 LLM_GRACE_SEC 秒は始めない
+    画像スコアの計算 (ImageScorer) も画像ジョブと同じ扱いで begin_image / end_image を使う (数で持つ)"""
 
     def __init__(self):
         self._cv = threading.Condition()
-        self._image_busy = False
+        self._image_busy = 0     # 実行中の画像ジョブ + 画像スコア計算 (ImageScorer) の数
         self._llm = 0            # 実行中 + 開始待ちの LLM 要求数
         self._llm_until = 0.0    # この時刻までは画像ジョブを始めない
+        self._vram_hooks = []    # free_vram() で呼ぶ「VRAM を空けて」の関数 (ImageScorer.offload_gpu)
+
+    def add_vram_hook(self, fn):
+        self._vram_hooks.append(fn)
+
+    def free_vram(self):
+        """LLM・画像生成が GPU を使い始める直前に呼ぶ。待機中のモデル (CLIP など) を GPU から降ろさせる"""
+        for fn in list(self._vram_hooks):
+            try:
+                fn()
+            except Exception as e:
+                print(f"[gpu] VRAM を空けられません: {e}")
 
     def _llm_holds(self) -> bool:
         return self._llm > 0 or time.time() < self._llm_until
@@ -462,7 +475,7 @@ class GpuGate:
 
     def image_busy(self) -> bool:
         with self._cv:
-            return self._image_busy
+            return self._image_busy > 0
 
     def begin_image(self, should_abort) -> bool:
         """画像ジョブの直前に呼ぶ。LLM が使っている間は待つ。待機中に should_abort() が真になったら False"""
@@ -471,12 +484,12 @@ class GpuGate:
                 if should_abort():
                     return False
                 self._cv.wait(timeout=0.5)
-            self._image_busy = True
+            self._image_busy += 1
             return True
 
     def end_image(self):
         with self._cv:
-            self._image_busy = False
+            self._image_busy = max(0, self._image_busy - 1)
             self._cv.notify_all()
 
     @contextmanager
@@ -484,6 +497,7 @@ class GpuGate:
         with self._cv:
             self._llm += 1
         try:
+            self.free_vram()
             with self._cv:
                 while self._image_busy:
                     self._cv.wait()
@@ -1213,6 +1227,7 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
             if GPU_GATE.llm_holds():
                 JOB["current"] = "LLM の応答待ち (GPU を空けて待機中)"
             wait_from = time.time()
+            GPU_GATE.free_vram()   # 画像スコアの CLIP が載っていれば降ろす
             if not GPU_GATE.begin_image(lambda: JOB["stop"]):
                 break
             t0 += time.time() - wait_from
@@ -1242,6 +1257,8 @@ def run_generation(recipe, settings, jobs, mode, resume, to_test=False, finalize
                 r = JOB_RESULTS.get(JOB.get("entry_id"))
                 if r:
                     r["images"].append({**img, "src": "output", "path": rel})
+            if saved and scoring_cfg(settings).get("auto"):
+                SCORER.enqueue(["output:" + f.relative_to(OUTPUT_DIR).as_posix() for f, _ in saved])
             JOB["done"] += len(group) - len(saved)   # 返ってきた画像がバッチ数より少ない場合も進捗は進める
             if generated:
                 avg = (time.time() - t0) / generated
@@ -1470,6 +1487,10 @@ def api_gallery(rebuild: int = 0):
     settings = load_settings()
     roots = gallery_roots(settings)
     ensure_gallery_index(bool(rebuild), settings)
+    with _GAL_INDEX_LOCK:
+        alive = set(_GAL_INDEX)
+    SCORER.prune(alive)
+    scores = SCORER.lookup(settings)
     result = {}
     for root in roots:
         root_dir = root["dir"]
@@ -1484,13 +1505,19 @@ def api_gallery(rebuild: int = 0):
                 key = p.relative_to(root_dir).as_posix()
                 idx_key = root["src"] + ":" + key
                 e = _GAL_INDEX.get(idx_key, {})
-                entries.append({
+                item = {
                     "src": root["src"],
                     "path": key,
                     "mtime": int(p.stat().st_mtime),
                     "hires": e.get("hires", False),
                     "tags": e.get("tags", []),
-                })
+                }
+                sc = scores.get(idx_key)
+                if sc and sc[0] == e.get("m"):     # 画像が書き換わった後の古いスコアは出さない
+                    item["aes"] = round(sc[1], 2)
+                    if sc[2] is not None:
+                        item["fid"] = round(sc[2], 1)
+                entries.append(item)
             if entries:
                 result[prefix + folder.name] = entries
     return result
@@ -1504,7 +1531,7 @@ def _resolve_gallery_path(src: str, rel: str) -> Path:
         raise HTTPException(400, f"不正な src: {src}")
     root_dir = root["dir"].resolve()
     target = (root["dir"] / Path(rel)).resolve()
-    if not str(target).startswith(str(root_dir)):
+    if not target.is_relative_to(root_dir):   # 前方一致だと隣の output_x なども通ってしまう
         raise HTTPException(403, "アクセス禁止")
     return target
 
@@ -1552,6 +1579,459 @@ def api_gallery_file(src: str, path: str):
     if not target.exists():
         raise HTTPException(404, "ファイルが見つかりません")
     return FileResponse(target)
+
+
+# ---------------------------------------------------------------- 画像スコア / 似た画像まとめ (Issue #1)
+# 生成画像の CLIP 埋め込みを計算してキャッシュし、ギャラリーの「スコア順」「似た画像をまとめる」に使う。
+# - aes (見栄え): 「良い絵」「悪い絵」を表す固定文との類似度の差 ×100。簡易な目安で、手や顔の崩れは分からない
+# - fid (プロンプト一致): 画像とプロンプト (タグ) の類似度 ×100
+# - 似た画像: 埋め込みの cosine 類似度が similarThreshold 以上なら同じグループ (代表 = aes 最大)
+# 並び替え・絞り込みの補助で、自動では消さない。実体は output/.image_scores.npz (キー → mtime / aes / fid / 埋め込み)。
+# GPU で計算するときは GPU_GATE を画像ジョブと同じ扱いで握る (LLM の実行中は待つ)。
+SCORE_FILE = OUTPUT_DIR / ".image_scores.npz"
+SCORING_DEFAULTS = {
+    "model": "openai/clip-vit-large-patch14",   # Hugging Face の CLIP (初回はダウンロード、約 1.7GB)
+    "device": "auto",            # auto (CUDA があれば GPU) / cuda / cpu
+    "auto": False,               # true: 生成した画像をすぐ計算する
+    "similarThreshold": 0.96,    # 似た画像とみなす cosine 類似度 (実画像で 0.96 以上 ≒ ほぼ同じ構図、0.92 前後 = 同じ場面の別ポーズ)
+    "batchSize": 16,
+    "idleUnloadSec": 120,        # この秒数使わなければモデルを VRAM から降ろす
+    "aestheticPositive": [
+        "a beautiful high quality anime illustration",
+        "masterpiece, best quality, detailed anime artwork, clean lines",
+    ],
+    "aestheticNegative": [
+        "a low quality blurry image",
+        "worst quality, bad anatomy, deformed, distorted drawing",
+        "messy sketch, jpeg artifacts, glitch",
+    ],
+}
+
+
+def scoring_cfg(settings: dict = None) -> dict:
+    settings = settings if settings is not None else load_settings()
+    return {**SCORING_DEFAULTS, **(settings.get("scoring") or {})}
+
+
+def _score_text_key(cfg: dict) -> str:
+    """aes の計算に使う文の組み合わせ。変わったら aes だけ埋め込みから計算し直す"""
+    raw = json.dumps([cfg["aestheticPositive"], cfg["aestheticNegative"]], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def _score_key_path(key: str, roots: dict = None):
+    """"src:相対パス" → 実ファイル (ルート外・未知の src は None)。
+    roots ({src: dir}) を渡すと settings を読み直さない (まとめて解決するとき用)"""
+    src, _, rel = key.partition(":")
+    if roots is None:
+        roots = {r["src"]: r["dir"] for r in gallery_roots()}
+    root = roots.get(src or "output")
+    if root is None:
+        return None
+    target = (root / Path(rel)).resolve()
+    if not target.is_relative_to(root.resolve()):
+        return None
+    return target
+
+
+def _letterbox(img, size: int = 224):
+    """CLIP の中央切り抜きだと縦長の絵の上下 (顔・足) が切れるので、正方形に余白を付けて全体を見せる"""
+    img = img.convert("RGB")
+    w, h = img.size
+    side = max(w, h)
+    canvas = Image.new("RGB", (side, side), (127, 127, 127))
+    canvas.paste(img, ((side - w) // 2, (side - h) // 2))
+    return canvas.resize((size, size), Image.BICUBIC)
+
+
+class ImageScorer:
+    """画像スコアの計算キューとキャッシュ。計算は専用スレッド1本で、モデルは使うときだけ読み込む"""
+
+    def __init__(self):
+        self._lock = threading.RLock()       # キャッシュ (_data) と状態
+        self._cv = threading.Condition(self._lock)
+        self._data: dict = {}                # key -> {"m", "aes", "fid", "emb"(np.float16)}
+        self._loaded = False
+        self._model_name = ""
+        self._text_key = ""
+        self._dirty = False
+        self._pending: list = []
+        self._pending_set: set = set()
+        self._thread = None
+        self._model = None                   # (model, processor, 計算に使う device, torch, モデル名)
+        self._model_lock = threading.Lock()
+        self._on_gpu = False
+        self._last_used = 0.0
+        self.state = {"running": False, "done": 0, "total": 0, "current": "", "error": "",
+                      "modelLoaded": False, "device": ""}
+
+    # ---- キャッシュ
+    def _load(self, cfg: dict):
+        if self._loaded:
+            return
+        self._loaded = True
+        self._model_name = cfg["model"]
+        self._text_key = _score_text_key(cfg)
+        try:
+            import numpy as np
+            with np.load(SCORE_FILE, allow_pickle=False) as z:
+                if str(z["model"]) != cfg["model"]:
+                    return                   # 別モデルの埋め込みは比べられないので捨てる
+                self._text_key = str(z["textKey"])
+                for k, m, a, f, e in zip(z["keys"], z["m"], z["aes"], z["fid"], z["emb"]):
+                    self._data[str(k)] = {"m": int(m), "aes": float(a),
+                                          "fid": None if f != f else float(f), "emb": e}
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            print(f"[score] キャッシュを読めないので作り直します: {e}")
+
+    def _save(self):
+        """失敗しても (Windows でウイルス対策ソフトが掴んでいるなど) 落とさず、dirty のまま次回に回す"""
+        if not self._dirty:
+            return
+        try:
+            self._save_file()
+        except Exception as e:
+            print(f"[score] キャッシュを保存できません (次回また保存します): {e}")
+
+    def _save_file(self):
+        import numpy as np
+        keys = list(self._data)
+        dim = next((len(v["emb"]) for v in self._data.values()), 0)
+        tmp = SCORE_FILE.with_name(SCORE_FILE.name + ".tmp.npz")
+        np.savez(tmp,
+                 model=np.array(self._model_name), textKey=np.array(self._text_key),
+                 keys=np.array(keys, dtype=str),
+                 m=np.array([self._data[k]["m"] for k in keys], dtype=np.int64),
+                 aes=np.array([self._data[k]["aes"] for k in keys], dtype=np.float32),
+                 fid=np.array([np.nan if self._data[k]["fid"] is None else self._data[k]["fid"]
+                               for k in keys], dtype=np.float32),
+                 emb=(np.stack([self._data[k]["emb"] for k in keys]).astype(np.float16)
+                      if keys else np.zeros((0, dim), dtype=np.float16)))
+        os.replace(tmp, SCORE_FILE)
+        self._dirty = False
+
+    def lookup(self, settings: dict = None) -> dict:
+        """key -> (mtime_ns, aes, fid)。ギャラリー一覧で今のファイルのものか mtime で確かめて使う"""
+        with self._lock:
+            self._load(scoring_cfg(settings))
+            return {k: (e["m"], e["aes"], e["fid"]) for k, e in self._data.items()}
+
+    def prune(self, alive: set):
+        """消えた画像のキャッシュを落とす (ギャラリー索引の更新時に呼ぶ)"""
+        with self._lock:
+            self._load(scoring_cfg())
+            dead = [k for k in self._data if k not in alive]
+            for k in dead:
+                del self._data[k]
+            if dead:
+                self._dirty = True
+                if not self.state["running"]:
+                    self._save()
+
+    # ---- 計算キュー
+    def enqueue(self, keys, force: bool = False) -> int:
+        n = 0
+        with self._cv:
+            self._load(scoring_cfg())
+            roots = {r["src"]: r["dir"] for r in gallery_roots()}
+            for key in keys:
+                if key in self._pending_set:
+                    continue
+                if not force:
+                    p = _score_key_path(key, roots)
+                    try:
+                        m = p.stat().st_mtime_ns if p else None
+                    except OSError:
+                        m = None
+                    if m is None:
+                        continue
+                    e = self._data.get(key)
+                    if e and e["m"] == m:
+                        continue
+                self._pending.append(key)
+                self._pending_set.add(key)
+                n += 1
+            if n:
+                if not self.state["running"]:
+                    self.state.update(done=0, total=0, error="")
+                self.state["total"] += n
+                self.state["running"] = True
+                if not self._thread or not self._thread.is_alive():
+                    self._thread = threading.Thread(target=self._worker, daemon=True)
+                    self._thread.start()
+                self._cv.notify_all()
+        return n
+
+    def cancel(self) -> int:
+        with self._cv:
+            n = len(self._pending)
+            self._pending.clear()
+            self._pending_set.clear()
+            self.state["total"] -= n
+            return n
+
+    def status(self) -> dict:
+        with self._lock:
+            return {**self.state, "pending": len(self._pending), "cached": len(self._data)}
+
+    # ---- モデル
+    # モデルは CPU に読み込んでおき (初回のダウンロードもここ)、計算するときだけ GPU_GATE を握って GPU に載せる。
+    # LLM や画像生成が始まるときは GPU_GATE.free_vram() から offload_gpu() が呼ばれ、CPU に戻して VRAM を空ける。
+    # _model_lock は「GPU に載せる/計算/降ろす」の間だけ握る (ダウンロード中は握らない)。順序は _model_lock → _lock
+    def _ensure_model(self, cfg: dict):
+        if self._model and self._model[4] == cfg["model"]:
+            return self._model
+        self._unload()
+        import torch
+        from transformers import CLIPModel, CLIPProcessor
+        dev = cfg.get("device") or "auto"
+        if dev == "auto":
+            dev = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.float16 if dev == "cuda" else torch.float32
+        self.state["current"] = f"モデル読み込み中: {cfg['model']}"
+        model = CLIPModel.from_pretrained(cfg["model"], torch_dtype=dtype).eval()   # まだ CPU
+        proc = CLIPProcessor.from_pretrained(cfg["model"])
+        with self._model_lock:
+            self._model = (model, proc, dev, torch, cfg["model"])
+            self._on_gpu = False
+        self.state.update(modelLoaded=True, device=dev)
+        return self._model
+
+    def _to_device(self):
+        """_model_lock を握った中で呼ぶ"""
+        model, _, dev, _, _ = self._model
+        if dev != "cpu" and not self._on_gpu:
+            model.to(dev)
+            self._on_gpu = True
+
+    def offload_gpu(self):
+        """GPU_GATE.free_vram() から呼ばれる。計算中ならその1チャンクが終わるのを待ってから CPU に戻す"""
+        with self._model_lock:
+            if self._model and self._on_gpu:
+                model, _, _, torch, _ = self._model
+                model.to("cpu")
+                self._on_gpu = False
+                try:
+                    torch.cuda.empty_cache()
+                except Exception:
+                    pass
+
+    def _unload(self):
+        with self._model_lock:
+            if not self._model:
+                return
+            torch = self._model[3]
+            self._model = None
+            self._on_gpu = False
+            self.state.update(modelLoaded=False, device="")
+            try:
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+
+    def _text_emb(self, texts):
+        model, proc, dev, torch, _ = self._model
+        with torch.no_grad():
+            t = proc.tokenizer(texts, padding=True, truncation=True, max_length=77, return_tensors="pt").to(model.device)
+            f = model.get_text_features(**t).float()
+            return torch.nn.functional.normalize(f, dim=-1).cpu().numpy()
+
+    def _aes_vec(self, cfg):
+        import numpy as np
+        pos = self._text_emb(cfg["aestheticPositive"])
+        neg = self._text_emb(cfg["aestheticNegative"])
+        return np.concatenate([pos, neg]), len(pos)
+
+    @staticmethod
+    def _aes(embs, aes_vec):
+        sims = embs.astype("float32") @ aes_vec[0].T
+        k = aes_vec[1]
+        return (sims[:, :k].mean(axis=1) - sims[:, k:].mean(axis=1)) * 100
+
+    def _read_chunk(self, chunk):
+        """画像を開いて (key, mtime_ns, 正方形にした画像, タグ文字列) の配列にする (GPU を握る前に済ませる)"""
+        items = []
+        roots = {r["src"]: r["dir"] for r in gallery_roots()}
+        for key in chunk:
+            p = _score_key_path(key, roots)
+            if not p or not p.exists():
+                continue
+            try:
+                m = p.stat().st_mtime_ns
+                with Image.open(p) as im:
+                    params = im.info.get("parameters", "")
+                    pic = _letterbox(im)
+            except Exception as e:
+                print(f"[score] 読めない画像: {p}: {e}")
+                continue
+            pos = re.split(r"\n\s*Negative prompt\s*:", params, maxsplit=1)[0] if params else ""
+            items.append((key, m, pic, ", ".join(extract_tags(pos))))
+        return items
+
+    def _worker(self):
+        import numpy as np
+        aes_vec = None
+        last_save = time.time()
+        while True:
+            with self._cv:
+                while not self._pending:
+                    self.state.update(running=False, current="")
+                    self._save()
+                    idle = scoring_cfg().get("idleUnloadSec", 120)
+                    if self._model and time.time() - self._last_used >= idle:
+                        self._unload()
+                    if not self._model:
+                        self._thread = None
+                        return
+                    self._cv.wait(timeout=max(1.0, idle - (time.time() - self._last_used)))
+                self.state["running"] = True
+                # 画像生成の実行中は待つ (ComfyUI と GPU を取り合わない。終わってからまとめて計算する)
+                if JOB["running"]:
+                    self.state["current"] = "画像生成の終了待ち"
+                    self._cv.wait(timeout=2.0)
+                    continue
+                cfg = scoring_cfg()
+                chunk = self._pending[:max(1, int(cfg.get("batchSize") or 16))]
+                del self._pending[:len(chunk)]
+                self._pending_set.difference_update(chunk)
+            gated = False
+            try:
+                self._ensure_model(cfg)            # 初回のダウンロード・読み込みは GPU を握らずに行う
+                items = self._read_chunk(chunk)
+                self.state["current"] = chunk[-1].partition(":")[2]
+                if self._model[2] != "cpu":
+                    if GPU_GATE.llm_holds():
+                        self.state["current"] = "LLM の応答待ち (GPU を空けて待機中)"
+                    GPU_GATE.begin_image(lambda: False)
+                    gated = True
+                with self._model_lock:
+                    self._to_device()
+                    model, proc, dev, torch, _ = self._model
+                    text_key = _score_text_key(cfg)
+                    with self._lock:
+                        if self._model_name != cfg["model"]:
+                            self._data.clear()     # 別モデルの埋め込みとは比べられない
+                            self._model_name = cfg["model"]
+                            self._dirty = True
+                        if aes_vec is None or self._text_key != text_key:
+                            aes_vec = self._aes_vec(cfg)
+                        if self._text_key != text_key and self._data:
+                            # 判定の文が変わった: 埋め込みはそのままで aes だけ計算し直す
+                            keys = list(self._data)
+                            embs = np.stack([self._data[k]["emb"] for k in keys])
+                            for k, a in zip(keys, self._aes(embs, aes_vec)):
+                                self._data[k]["aes"] = float(a)
+                            self._dirty = True
+                        self._text_key = text_key
+                    if items:
+                        with torch.no_grad():
+                            px = proc(images=[x[2] for x in items], return_tensors="pt")["pixel_values"]
+                            f = model.get_image_features(pixel_values=px.to(model.device, dtype=model.dtype)).float()
+                            embs = torch.nn.functional.normalize(f, dim=-1).cpu().numpy()
+                        prompts = [x[3] for x in items]
+                        fids = [None] * len(items)
+                        idx = [i for i, t in enumerate(prompts) if t]
+                        if idx:
+                            temb = self._text_emb([prompts[i] for i in idx])
+                            for j, i in enumerate(idx):
+                                fids[i] = float(embs[i] @ temb[j]) * 100
+                        aes = self._aes(embs, aes_vec)
+                        with self._lock:
+                            for (key, m, _, _), e, a, fd in zip(items, embs, aes, fids):
+                                self._data[key] = {"m": m, "aes": float(a), "fid": fd,
+                                                   "emb": e.astype(np.float16)}
+                            self._dirty = True
+                self._last_used = time.time()
+            except Exception as e:
+                print(f"[score] 計算エラー: {e}")
+                with self._cv:
+                    self.state["error"] = str(e)
+                    # モデルが読めないなど続けても同じなので残りは捨てる
+                    self.state["total"] -= len(self._pending)
+                    self._pending.clear()
+                    self._pending_set.clear()
+            finally:
+                if gated:
+                    GPU_GATE.end_image()
+            # LLM が待っていれば、次のチャンクまでの間に VRAM を空ける (llm() 側の free_vram でも降ろす)
+            if GPU_GATE.llm_holds():
+                self.offload_gpu()
+            with self._lock:
+                self.state["done"] += len(chunk)
+                if time.time() - last_save > 10:
+                    self._save()
+                    last_save = time.time()
+
+    # ---- 似た画像のまとめ
+    def groups(self, keys: list, threshold: float) -> dict:
+        """keys (表示中の画像) を似たものどうしでまとめる。aes の高い順に見て、既存の代表と
+        threshold 以上似ていればそのグループに入れ、どれとも似ていなければ新しい代表にする"""
+        import numpy as np
+        with self._lock:
+            self._load(scoring_cfg())
+            have = [k for k in keys if k in self._data]
+            missing = [k for k in keys if k not in self._data]
+            have.sort(key=lambda k: -self._data[k]["aes"])
+            embs = (np.stack([self._data[k]["emb"] for k in have]).astype(np.float32)
+                    if have else np.zeros((0, 1), dtype=np.float32))
+        reps, members = [], []
+        rep_mat = np.empty_like(embs)          # 代表の埋め込みを上から詰めていく (毎回 stack し直さない)
+        for i, k in enumerate(have):
+            if reps:
+                sims = rep_mat[:len(reps)] @ embs[i]
+                j = int(sims.argmax())
+                if sims[j] >= threshold:
+                    members[j].append(k)
+                    continue
+            rep_mat[len(reps)] = embs[i]
+            reps.append(k)
+            members.append([k])
+        groups = [{"rep": r, "members": ms} for r, ms in zip(reps, members)]
+        groups += [{"rep": k, "members": [k], "unscored": True} for k in missing]
+        return {"groups": groups, "missing": len(missing)}
+
+
+SCORER = ImageScorer()
+GPU_GATE.add_vram_hook(SCORER.offload_gpu)
+
+
+def _gallery_keys(items) -> list:
+    return [f"{it.get('src') or 'output'}:{it['path']}" for it in (items or []) if it.get("path")]
+
+
+@app.post("/api/scores/analyze")
+def api_scores_analyze(body: dict = Body(default={})):
+    """{items: [{src, path}]} の画像 (省略時はギャラリーの全画像) のうち、未計算・更新された分を計算キューに積む。
+    force: true なら計算済みも計算し直す"""
+    if body.get("items") is not None:
+        keys = _gallery_keys(body["items"])
+    else:
+        ensure_gallery_index()
+        keys = list(_GAL_INDEX)
+    n = SCORER.enqueue(keys, bool(body.get("force")))
+    return {"queued": n, "status": SCORER.status()}
+
+
+@app.get("/api/scores/status")
+def api_scores_status():
+    return SCORER.status()
+
+
+@app.post("/api/scores/cancel")
+def api_scores_cancel():
+    return {"cancelled": SCORER.cancel(), "status": SCORER.status()}
+
+
+@app.post("/api/scores/groups")
+def api_scores_groups(body: dict = Body(...)):
+    """{items: [{src, path}], threshold?} → {groups: [{rep, members[]}], missing}。キーは "src:path"。
+    未計算の画像はそれぞれ1枚のグループ (unscored) にする"""
+    cfg = scoring_cfg()
+    th = float(body.get("threshold") or cfg["similarThreshold"])
+    return SCORER.groups(_gallery_keys(body.get("items")), max(0.5, min(th, 0.999)))
 
 
 @app.post("/api/plan")

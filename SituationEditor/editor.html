@@ -519,6 +519,7 @@
     <input type="text" id="galSearch" placeholder="ファイル名で絞り込み" style="width:160px">
     <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
     <button class="ghost" id="galTagToggle" title="表示中の画像をタグで絞り込む">🏷 タグ検索</button>
+    <button class="ghost" id="galScoreToggle" title="CLIP のスコアで並べ替え・似た画像をまとめる">📊 スコア・似た画像</button>
     <button class="ghost" id="galCheckAll">全選択</button>
     <button class="ghost" id="galCheckNone">選択解除</button>
     <button class="danger" id="galDeleteSel">選択削除</button>
@@ -538,6 +539,29 @@
       <label class="hint" style="flex-shrink:0">非表示タグ（雲に出さない）:</label>
       <input type="text" id="galTagHidden" placeholder="カンマ区切り（例: best quality, score_7, masterpiece）" style="flex:1">
     </div>
+  </div>
+  <div id="galScorePanel" style="display:none;margin:0 0 8px;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="hint">並び:</label>
+      <select id="galSort">
+        <option value="new">新しい順</option>
+        <option value="aes">見栄えスコア順</option>
+        <option value="fid">プロンプト一致順</option>
+      </select>
+      <label class="hint" title="見栄えスコアがこれ未満の画像を隠す (空 = 隠さない。未計算の画像も隠れる)">見栄え</label>
+      <input type="number" id="galMinAes" step="0.5" placeholder="下限" style="width:70px">
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="galGroup">似た画像をまとめる</label>
+      <label class="hint" title="この値以上似ていれば同じグループ (0.96 = ほぼ同じ構図だけ / 0.92 = 同じ場面の別ポーズもまとめる / 0.88 = 同じキャラ・シチュ全体)">似ている度</label>
+      <input type="number" id="galSimTh" step="0.01" min="0.5" max="0.99" style="width:70px">
+      <button class="danger" id="galDeleteDupes" title="表示中のグループで、代表 (見栄えスコア最大) 以外を削除">代表以外を削除</button>
+      <span style="border-left:1px solid var(--border);height:24px;margin:0 4px"></span>
+      <button class="ghost" id="galScoreRun" title="表示中の画像のうち、まだ計算していない分を計算する">📊 表示中を計算</button>
+      <button class="ghost" id="galScoreStop" title="計算待ちを取り消す">■</button>
+      <span class="hint" id="galScoreStatus"></span>
+    </div>
+    <div id="galGroupBanner" style="display:none;margin-top:6px;align-items:center;gap:8px"></div>
+    <div class="hint" style="margin-top:4px">CLIP で「見栄え」(良い絵/悪い絵を表す文との近さの差) と「一致」(画像とプロンプトの近さ) を出す目安。真っ黒・暗く濁った失敗画像は下位に来るが、白背景のシンプルな絵も低めに出る。<b>手や顔の崩れは分からない</b>ので最後は目で確かめる。カードの ×N を押すと、まとめた画像を全部見られる。</div>
   </div>
   <div id="galGrid" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"></div>
 </main>
@@ -1662,6 +1686,14 @@ const HELP = {
       <li><b>検索</b>: ファイル名で絞り込み</li>
       <li>サムネイルクリック: 拡大表示（◀/▶ボタン・矢印キー・画像の左右クリックで前後の画像に移動）</li>
       <li><b>表示中の非Hiresを削除</b>: 現在の絞り込み表示の中から、Hires fix を使わずに生成された画像だけを一括削除（要確認）</li>
+    </ul>
+    <h3>📊 スコア・似た画像（ボタンで開閉）</h3>
+    <p>CLIP で画像ごとに「見栄え」（良い絵/悪い絵を表す文との近さの差）と「一致」（画像とプロンプトの近さ ×100）を出し、並び替え・絞り込み・似た画像のまとめに使う目安。<b>手や顔の崩れは分からない</b>ので、消す前に目で確かめる。計算結果は <code>output/.image_scores.npz</code> にキャッシュする（画像が書き換わったら計算し直し）。</p>
+    <ul>
+      <li><b>📊 表示中を計算</b>: 表示中の画像のうち未計算の分を計算する。初回は CLIP モデル（既定 <code>openai/clip-vit-large-patch14</code>、約 1.7GB）をダウンロードする。LLM の実行中は待つ</li>
+      <li><b>並び / 見栄え下限</b>: スコア順に並べる。下限を入れると未満の画像と未計算の画像を隠す</li>
+      <li><b>似た画像をまとめる</b>: 「似ている度」以上似ている画像を1グループにし、見栄えスコア最大の1枚だけ表示する（既定 0.96 = ほぼ同じ構図、0.92 = 同じ場面の別ポーズまで、0.88 = 同じキャラ・シチュ全体）。×N で全部表示。「代表以外を削除」はまとめた残りを一括削除（要確認）</li>
+      <li>設定は settings.json の <code>scoring</code>（<code>model</code> / <code>device</code>: auto・cuda・cpu / <code>auto</code>: true で生成直後に計算 / <code>similarThreshold</code> / <code>aestheticPositive</code>・<code>aestheticNegative</code>: 見栄えの判定に使う文）</li>
     </ul>
     <h3>🏷 タグ検索（常用ではないので既定は非表示。ボタンで開閉）</h3>
     <p>フォルダ/日付/ファイル名で絞り込んだ「表示中」の画像だけが対象（output/ 全体は毎回走査しない）。PNG のプロンプトから抽出したタグは <code>output/.gallery_index.json</code> にキャッシュされ、次回以降は変更のあった画像だけ読み直す。反映がおかしい時だけ「♻ 再構築」でキャッシュを作り直す。</p>
@@ -4114,17 +4146,200 @@ function refreshGalleryView() {
   renderGallery();
 }
 
+// ============================================================
+// ギャラリー 📊 スコア・似た画像 (server.py の ImageScorer。/api/scores/*)
+// ============================================================
+const GAL_SCORE_KEY = 'situGalScore';
+let galGroupState = { sig: '', map: null, pending: '' };  // map: "src:path" -> {gid, rep, size, members[]}
+let galExpandGroup = null;   // ×N で開いているグループ (代表のキー)
+let galScorePoll = null;
+
+function galKeyOf(e) { return (e.src || 'output') + ':' + e.path; }
+
+// まとめの取り直しが要るかの目印。スコアが付いた (計算が終わった) ときも取り直す
+function galGroupSig(entries) {
+  return galSimThreshold() + '|' + entries.map(e => galKeyOf(e) + (e.aes != null ? '*' : '')).join('\n');
+}
+
+function galSimThreshold() {
+  const v = parseFloat($('galSimTh').value);
+  return isNaN(v) ? (settings?.scoring?.similarThreshold ?? 0.96) : v;
+}
+
+// フィルタ済みの一覧に 見栄え下限・並び替え・似た画像まとめ を掛ける
+function galScorePanelOpen() { return $('galScorePanel').style.display !== 'none'; }
+
+// filteredGalleryEntries() に 見栄え下限・並び替え を掛けたもの (まとめる前)
+function galScoredEntriesBase() {
+  let entries = filteredGalleryEntries();
+  if (!galScorePanelOpen()) return entries;
+  const minAes = parseFloat($('galMinAes').value);
+  if (!isNaN(minAes)) entries = entries.filter(e => e.aes != null && e.aes >= minAes);
+  const sort = $('galSort').value;
+  const by = k => (a, b) => (b[k] ?? -1e9) - (a[k] ?? -1e9) || b.mtime - a.mtime;
+  if (sort === 'aes') entries = [...entries].sort(by('aes'));
+  else if (sort === 'fid') entries = [...entries].sort(by('fid'));
+  return entries;
+}
+
+function galScoredEntries() {
+  let entries = galScoredEntriesBase();
+  if (!galScorePanelOpen()) { galExpandGroup = null; return { entries, groupInfo: null }; }
+
+  let groupInfo = null;
+  if ($('galGroup').checked) {
+    const sig = galGroupSig(entries);
+    if (galGroupState.sig === sig) groupInfo = galGroupState.map;
+    else requestGalGroups(entries, sig);
+  }
+  const banner = $('galGroupBanner');
+  if (groupInfo && galExpandGroup) {
+    const g = [...groupInfo.values()].find(x => x.gid === galExpandGroup);
+    if (g) {
+      const order = new Map(g.members.map((k, i) => [k, i]));
+      entries = entries.filter(e => order.has(galKeyOf(e))).sort((a, b) => order.get(galKeyOf(a)) - order.get(galKeyOf(b)));
+      banner.style.display = 'flex';
+      banner.innerHTML = `<span class="hint">似た画像 ${g.size} 枚を表示中 (先頭が代表)</span><button class="ghost" id="galGroupBack">✕ まとめ表示に戻る</button>`;
+      $('galGroupBack').onclick = () => { galExpandGroup = null; renderGallery(); };
+      return { entries, groupInfo };
+    }
+    galExpandGroup = null;
+  }
+  banner.style.display = 'none';
+  if (groupInfo) entries = entries.filter(e => groupInfo.get(galKeyOf(e))?.rep !== false);
+  return { entries, groupInfo };
+}
+
+function galCountText(entries, groupInfo) {
+  if (!groupInfo || galExpandGroup) return `${entries.length} 枚`;
+  let total = 0, unscored = 0;
+  for (const e of entries) {
+    const g = groupInfo.get(galKeyOf(e));
+    total += g?.size || 1;
+    if (g?.unscored) unscored++;
+  }
+  const dup = total - entries.length;
+  let t = `${entries.length} グループ / ${total} 枚 (似た画像 ${dup} 枚をまとめ)`;
+  if (unscored) t += ` ・未計算 ${unscored} 枚`;
+  // 似た画像が半分を超えるなら seed や構図の振れ幅が足りていないことが多い (Issue #5)
+  if (total >= 10 && dup / total > 0.5) t += ' ⚠ 似た画像が多い (seed 固定や構図の指定が強すぎないか)';
+  return t;
+}
+
+let galGroupTimer = null;
+function requestGalGroups(entries, sig) {
+  if (galGroupState.pending === sig) return;
+  galGroupState.pending = sig;
+  clearTimeout(galGroupTimer);
+  galGroupTimer = setTimeout(async () => {
+    try {
+      const res = await api.post('/api/scores/groups', {
+        items: entries.map(e => ({ src: e.src || 'output', path: e.path })),
+        threshold: galSimThreshold(),
+      });
+      if (galGroupState.pending !== sig) return;   // その間に条件が変わった
+      const map = new Map();
+      for (const g of res.groups) {
+        g.members.forEach((k, i) => map.set(k, { gid: g.rep, rep: i === 0, size: g.members.length, members: g.members, unscored: !!g.unscored }));
+      }
+      galGroupState = { sig, map, pending: '' };
+      renderGallery();
+    } catch (e) {
+      galGroupState.pending = '';
+      $('galScoreStatus').textContent = 'まとめ失敗: ' + e.message;
+    }
+  }, 150);
+}
+
+function galScoreStatusText(st) {
+  if (st.error) return '⚠ ' + st.error;
+  if (st.running) return `計算中 ${st.done}/${st.total}${st.current ? ' — ' + st.current : ''}`;
+  return `計算済み ${st.cached} 枚${st.modelLoaded ? ` (モデル読み込み中: ${st.device})` : ''}`;
+}
+
+async function pollGalScore() {
+  clearTimeout(galScorePoll);
+  try {
+    const st = await api.get('/api/scores/status');
+    $('galScoreStatus').textContent = galScoreStatusText(st);
+    if (st.running) { galScorePoll = setTimeout(pollGalScore, 1500); return; }
+    if (galScorePoll !== null) { galScorePoll = null; await loadGallery(); }  // 終わったらスコアを読み直す
+  } catch (e) { $('galScoreStatus').textContent = e.message; }
+}
+
+function saveGalScorePrefs() {
+  try {
+    localStorage.setItem(GAL_SCORE_KEY, JSON.stringify({
+      open: $('galScorePanel').style.display !== 'none', sort: $('galSort').value,
+      minAes: $('galMinAes').value, group: $('galGroup').checked, th: $('galSimTh').value,
+    }));
+  } catch {}
+}
+(function loadGalScorePrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(GAL_SCORE_KEY) || '{}');
+    if (p.open) $('galScorePanel').style.display = '';
+    if (p.sort) $('galSort').value = p.sort;
+    if (p.minAes != null) $('galMinAes').value = p.minAes;
+    $('galGroup').checked = !!p.group;
+    if (p.th) $('galSimTh').value = p.th;
+  } catch {}
+})();
+
+$('galScoreToggle').onclick = () => {
+  const panel = $('galScorePanel');
+  panel.style.display = panel.style.display === 'none' ? '' : 'none';
+  if (panel.style.display === '' && !$('galSimTh').value) $('galSimTh').value = galSimThreshold();
+  saveGalScorePrefs();
+  if (panel.style.display === '') pollGalScore();
+  renderGallery();
+};
+for (const id of ['galSort', 'galMinAes', 'galGroup', 'galSimTh']) {
+  $(id).addEventListener('change', () => { galExpandGroup = null; saveGalScorePrefs(); renderGallery(); });
+}
+$('galScoreRun').onclick = async () => {
+  const items = filteredGalleryEntries().map(e => ({ src: e.src || 'output', path: e.path }));
+  if (!items.length) { alert('表示中の画像がありません'); return; }
+  try {
+    const res = await api.post('/api/scores/analyze', { items });
+    $('galScoreStatus').textContent = res.queued ? `${res.queued} 枚を計算に回しました` : 'すべて計算済みです';
+    if (res.queued || res.status.running) { galScorePoll = setTimeout(pollGalScore, 800); }
+  } catch (e) { $('galScoreStatus').textContent = '⚠ ' + e.message; }
+};
+$('galScoreStop').onclick = async () => {
+  try { const r = await api.post('/api/scores/cancel'); $('galScoreStatus').textContent = galScoreStatusText(r.status); } catch {}
+};
+// 表示中のグループで代表 (見栄えスコア最大) 以外を消す。まとめていない画像・未計算の画像は消さない
+$('galDeleteDupes').onclick = async () => {
+  if (!$('galGroup').checked || !galGroupState.map) { alert('「似た画像をまとめる」を入れて、まとめが表示されてから押してください'); return; }
+  // 条件を変えた直後 (まとめの取り直し中) は、古いまとめで消さないよう止める
+  const shownEntries = galScoredEntriesBase();
+  if (galGroupState.sig !== galGroupSig(shownEntries)) { alert('まとめを取り直しています。表示が変わってからもう一度押してください'); return; }
+  const shown = new Set(shownEntries.map(galKeyOf));
+  const items = [];
+  for (const [k, g] of galGroupState.map) {
+    if (g.rep || !shown.has(k)) continue;
+    const i = k.indexOf(':');
+    items.push({ src: k.slice(0, i), path: k.slice(i + 1) });
+  }
+  if (!items.length) { alert('まとめられた似た画像はありません'); return; }
+  if (!confirm(`似た画像のうち代表以外の ${items.length} 枚を削除しますか？\n（元に戻せません）`)) return;
+  const res = await deleteOutputFiles(items, true);
+  if (res) { galExpandGroup = null; await loadGallery(); }
+};
+
 function renderGallery() {
-  const entries = filteredGalleryEntries();
+  const { entries, groupInfo } = galScoredEntries();
   const checked = new Set(galCheckedItems().map(it => it.src + ' ' + it.path));
-  $('galCount').textContent = `${entries.length} 枚`;
+  $('galCount').textContent = galCountText(entries, groupInfo);
   const grid = $('galGrid');
   grid.innerHTML = '';
 
   const btnBase = 'position:absolute;background:rgba(0,0,0,.65);border:none;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:14px;line-height:1';
 
-  entries.forEach(({ path: relPath, src }) => {
+  entries.forEach(({ path: relPath, src, aes, fid }) => {
     src = src || 'output';
+    const grp = groupInfo?.get(src + ':' + relPath);
     const url = src === 'output'
       ? '/output/' + relPath
       : '/api/gallery-file?src=' + encodeURIComponent(src) + '&path=' + encodeURIComponent(relPath);
@@ -4206,6 +4421,24 @@ function renderGallery() {
     cap.append(capLabel, trashBtn);
 
     card.append(im, cb, infoBtn, sendBtn, situBtn, dlBtn, cap);
+
+    // 📊 スコア (キャプション行の上) と、まとめた枚数 ×N (画像の左下。押すとそのグループを全部見る)
+    if (aes != null || fid != null) {
+      const sc = document.createElement('div');
+      sc.className = 'hint';
+      sc.style.cssText = 'font-size:11px;margin-top:2px';
+      sc.textContent = [aes != null ? `見栄え ${aes.toFixed(1)}` : '', fid != null ? `一致 ${fid.toFixed(0)}` : ''].filter(Boolean).join(' · ');
+      sc.title = '見栄え: 良い絵/悪い絵を表す文との近さの差 (大きいほど良い)\n一致: 画像とプロンプトの近さ (×100)';
+      card.insertBefore(sc, cap);
+    }
+    if (grp && grp.size > 1 && !galExpandGroup) {
+      const gb = document.createElement('button');
+      gb.textContent = `×${grp.size}`;
+      gb.title = `似た画像 ${grp.size} 枚をまとめています。押すと全部表示`;
+      gb.style.cssText = btnBase + ';bottom:40px;left:10px;color:#fff;font-weight:bold';
+      gb.onclick = () => { galExpandGroup = grp.gid; renderGallery(); };
+      card.appendChild(gb);
+    }
     grid.appendChild(card);
   });
 }
@@ -4316,7 +4549,8 @@ $('galDeleteSel').onclick = async () => {
 
 // 現在の絞り込み表示の中から、hires（ハイレゾ修正）を使っていない画像だけを削除する
 $('galDeleteNonHires').onclick = async () => {
-  const items = filteredGalleryEntries().filter(e => !e.hires).map(e => ({ src: e.src || 'output', path: e.path }));
+  // 画面に出ているカードだけ (見栄え下限や似た画像のまとめで隠れた画像は含めない)
+  const items = galScoredEntries().entries.filter(e => !e.hires).map(e => ({ src: e.src || 'output', path: e.path }));
   if (!items.length) { alert('表示中に非Hires画像はありません'); return; }
   // 個別選択なしの一括削除なので confirmBeforeDelete 設定に関わらず必ず確認する
   if (!confirm(`表示中の非Hires画像 ${items.length} 枚を削除しますか？\n（元に戻せません）`)) return;
