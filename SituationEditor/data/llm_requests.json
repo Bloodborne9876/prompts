@@ -15,48 +15,48 @@
       },
       "status": "done",
       "result": {
-        "id": "alisa_nude_white_bg_maleservice",
-        "name": "アリサ 白背景 男性奉仕",
+        "id": "alisa_fellatio_progression",
+        "name": "アリス フェラチオ進行",
         "category": "その他",
         "tags": [],
-        "base": "white background, simple background, upper body, standing, male standing, eye contact, jitome, sigh, nsfw, uncensored",
+        "base": "white background, upper body, jitome, looking up, completely nude, nsfw, uncensored, sigh, kneeling",
         "variations": [
-          "from side, profile, kissing penis, hand on male hip, saliva",
-          "fellation, handjob, hand on penis, saliva, motion blur",
-          "fellation, deepthroat, cum, facial, cum on body, saliva",
-          "open mouth, tongue out, cum in mouth, cum on tongue, facial, sigh"
+          "kissing penis, from side, hand on own thigh, holding his thigh",
+          "deep penetration, handjob, from side, hand on his thigh",
+          "facial, deep penetration, internal cumshot, from side, open mouth",
+          "open mouth, tongue out, cum in mouth, cum on tongue, from side"
         ],
-        "negativeExtra": "sound effects, speech bubble, text focus, background, scenery, crowd, half-closed eyes",
+        "negativeExtra": "sound effects, text focus, speech bubble, half-closed eyes",
         "defaultOutfit": "nude",
-        "defaultFace": "haji",
+        "defaultFace": "none",
         "defaultSize": "portrait_v",
-        "notes": "白背景・上半身のみ。常にジト目で男性を見据え、ため息をつきつつ奉仕する構図。擬音・吹き出しは入れない。男装束ではなく全裸なので露骨な描写も許容。",
+        "notes": "上半身トリムで白背景。ジト目+男を見上げる視線を全バリエーション共通で維持。ため息は全コマ共通要素。擬音・テキストはネガティブで排除。",
         "frames": 0
       },
       "warnings": [
         {
+          "level": "info",
+          "field": "variations[1]",
+          "tag": "from side",
+          "text": "variations[1]: 「side view」を正式名「from side」に置き換えました"
+        },
+        {
           "level": "unknown",
           "field": "variations[1]",
-          "tag": "hand on male hip",
-          "text": "variations[1]: タグ辞書に無い「hand on male hip」"
+          "tag": "holding his thigh",
+          "text": "variations[1]: タグ辞書に無い「holding his thigh」"
+        },
+        {
+          "level": "info",
+          "field": "variations[2]",
+          "tag": "from side",
+          "text": "variations[2]: 「side view」を正式名「from side」に置き換えました"
         },
         {
           "level": "unknown",
           "field": "variations[2]",
-          "tag": "fellation",
-          "text": "variations[2]: タグ辞書に無い「fellation」"
-        },
-        {
-          "level": "unknown",
-          "field": "variations[3]",
-          "tag": "fellation",
-          "text": "variations[3]: タグ辞書に無い「fellation」"
-        },
-        {
-          "level": "info",
-          "field": "variations[3]",
-          "tag": "cum",
-          "text": "variations[3]: 「cumshot」を正式名「cum」に置き換えました"
+          "tag": "hand on his thigh",
+          "text": "variations[2]: タグ辞書に無い「hand on his thigh」"
         },
         {
           "level": "info",
@@ -66,19 +66,31 @@
         },
         {
           "level": "info",
-          "field": "variations[4]",
-          "tag": "facial",
-          "text": "variations[4]: 「cum on face」を正式名「facial」に置き換えました"
+          "field": "variations[3]",
+          "tag": "from side",
+          "text": "variations[3]: 「side view」を正式名「from side」に置き換えました"
         },
         {
-          "level": "unknown",
+          "level": "info",
+          "field": "variations[4]",
+          "tag": "from side",
+          "text": "variations[4]: 「side view」を正式名「from side」に置き換えました"
+        },
+        {
+          "level": "info",
           "field": "base",
-          "tag": "male standing",
-          "text": "base: タグ辞書に無い「male standing」"
+          "tag": "sigh",
+          "text": "base: 「sighing」を正式名「sigh」に置き換えました"
+        },
+        {
+          "level": "info",
+          "field": "base",
+          "tag": "kneeling",
+          "text": "base: 「on knees」を正式名「kneeling」に置き換えました"
         }
       ],
-      "raw": "{\"id\":\"alisa_nude_white_bg_maleservice\",\"name\":\"アリサ 白背景 男性奉仕\",\"base\":\"white background, simple background, upper body, standing, male standing, eye contact, jitome, sigh, nsfw, uncensored\",\"negativeExtra\":\"sound effects, speech bubble, text, background, scenery, crowd, half closed eyes\",\"notes\":\"白背景・上半身のみ。常にジト目で男性を見据え、ため息をつきつつ奉仕する構図。擬音・吹き出しは入れない。男装束ではなく全裸なので露骨な描写も許容。\",\"category\":\"その他\",\"variations\":[\"from side, profile, kissing penis, hand on male hip, saliva\",\"fellation, handjob, hand on penis, saliva, motion blur\",\"fellation, deepthroat, cumshot, cum on face, cum on body, saliva\",\"open mouth, tongue out, cum in mouth, cum on tongue, cum on face, sigh\"],\"defaultFace\":\"haji\",\"defaultSize\":\"portrait_v\"}",
-      "model": "qwen4-35b-a3b-custom-qwen4-35b-a3b-balanced-abliterated",
+      "raw": "{\"id\":\"alisa_fellatio_progression\",\"name\":\"アリス フェラチオ進行\",\"base\":\"white background, upper body, jitome, looking up, completely nude, nsfw, uncensored, sighing, kneeling, on knees\",\"negativeExtra\":\"sound effects, text, speech bubble, half-closed eyes\",\"notes\":\"上半身トリムで白背景。ジト目+男を見上げる視線を全バリエーション共通で維持。ため息は全コマ共通要素。擬音・テキストはネガティブで排除。\",\"category\":\"その他\",\"variations\":[\"kissing penis, side view, hand on own thigh, holding his thigh\",\"deep penetration, handjob, side view, hand on his thigh\",\"cum on face, deep penetration, internal cumshot, side view, open mouth\",\"open mouth, tongue out, cum in mouth, cum on tongue, side view\"],\"defaultFace\":\"jitome\",\"defaultSize\":\"portrait_v\"}",
+      "model": "qwen3.8-flash-next-abl-iq3_s",
       "error": "",
       "registeredId": "",
       "systemId": "s_mxmc6rofkpot",
