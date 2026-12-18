@@ -8,6 +8,7 @@ SituationEditor/output/_free/api_log.jsonl
 # Python
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # SituationEditor: 生成物は常にコミットしない (CLAUDE.md)
 SituationEditor/output/
