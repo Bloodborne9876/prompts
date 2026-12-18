@@ -84,13 +84,13 @@ function faceOptions(selected, withInherit) {
 
 // ===== 共通ヘルパ =====
 const joinTags = (...parts) => parts.filter(p => p && p.trim()).join(', ');
-// situ.tags[] のうち tagPrompts に登録があるものを連結した共通プロンプトを返す (server.py resolve_jobs と同一仕様)
+// situ.tags[] のうち tagPrompts に登録があるものを連結した共通プロンプトを返す (app/recipes.py の resolve_jobs と同一仕様)
 function tagCommonPrompt(situ, dict) {
   return joinTags(...(situ.tags || []).map(t => dict[t] || ''));
 }
 function composePrompt(char, outfitKey, situ, variation, faceTags, clothesTag) {
   const outfit = char ? (char.outfits[outfitKey] ?? '') : '(キャラ未選択)';
-  const sep = settings.useBreak ? '\nBREAK\n' : '\n';   // server.py と同一仕様
+  const sep = settings.useBreak ? '\nBREAK\n' : '\n';   // app/recipes.py の resolve_jobs と同一仕様
   return [
     settings.qualityHeader,
     joinTags(char ? char.base : '(キャラ未選択)', outfit, clothesTag || ''),
@@ -126,18 +126,18 @@ function clothesStateOptionsHtml(selectedValue) {
     return `<option value="${k}" title="${(e.tag || '').replace(/"/g, '&quot;')}" ${k === selectedValue ? 'selected' : ''}>${e.label}</option>`;
   }).join('');
 }
-// 服装状態の状態を解決 (server.py resolve_jobs と同一仕様)
+// 服装状態の状態を解決 (app/recipes.py の resolve_jobs と同一仕様)
 // variationClothes[行番号](行ごと上書き。'none'=タグなしに強制 / それ以外はキー名) > st.clothesState(stepの既定キー) > ''(タグなし)
 function resolveClothesState(st, varIdx) {
   const override = st.variationClothes && st.variationClothes[varIdx];
   if (override) return override === 'none' ? '' : override;
   return st.clothesState || '';
 }
-// 解決した状態 → 服装ブロックに追加するタグ文字列 (server.py resolve_jobs と同一仕様)
+// 解決した状態 → 服装ブロックに追加するタグ文字列 (app/recipes.py の resolve_jobs と同一仕様)
 function resolveClothesTag(st, varIdx) {
   return clothesStateTagText(resolveClothesState(st, varIdx));
 }
-// step の表情を解決してタグ文字列を返す (server.py resolve_jobs と同一仕様)
+// step の表情を解決してタグ文字列を返す (app/recipes.py の resolve_jobs と同一仕様)
 // variationFaces[行番号](行ごと上書き) > st.face(stepごと上書き) > situ.defaultFace
 function resolveFaceKey(st, situ, varIdx) {
   const override = st.variationFaces && st.variationFaces[varIdx];

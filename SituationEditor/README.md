@@ -16,9 +16,12 @@ SD WebUI (Forge Neo, :7860) を先に起動しておくこと。
 
 | パス | 役割 |
 |---|---|
-| `server.py` | ローカルサーバー本体（FastAPI）。editor配信 / ファイルIO / タグ補完 / 生成実行 / 進捗 |
+| `server.py` | ローカルサーバーの起動（FastAPI）。中身は `app\`（機能ごとのモジュールと API ルーター） |
+| `app\` | 画面配信以外のサーバー処理: ファイルIO / タグ補完 / 生成実行 / 進捗 / LLM / 画像スコア（構成は CLAUDE.md） |
 | `start_editor.bat` | サーバー起動ランチャー |
-| `editor.html` | GUI（サーバー経由で配信。フォルダ選択は不要になった） |
+| `index.html` + `static\` | GUI（サーバー経由で配信）。CSS は `static\editor.css`、JS は `static\js\<機能>.js` |
+| `tests\` | pytest（`pip install pytest httpx` → `python -m pytest`） |
+| `docs\` | 機能ごとの詳しい説明 |
 | `data\settings.json` | API URL / 品質ヘッダ / ネガティブプリセット / サイズ / 生成パラメータ / editorPort |
 | `data\characters.json` | キャラ定義（base + 服装パターン + LLM に渡す説明 `description`）。無ければ空として起動 |
 | `data\situations.json` | シチュエーションライブラリ（`category` で分類）。無ければ空として起動 |
@@ -26,7 +29,7 @@ SD WebUI (Forge Neo, :7860) を先に起動しておくこと。
 | `data\llm_requests.json` | 🤖 LLM作成タブの依頼行（自動保存） |
 | `data\llm\*.md` | LLM への指示文テンプレート（character / outfit / situation） |
 | `recipes\*.json` | レシピ＝1作品の設計図（キャラ＋step列） |
-| `scripts\Invoke-Generate.ps1` | CLI版の生成（server.py と同一ロジック・出力互換。普段はGUIで足りる） |
+| `scripts\Invoke-Generate.ps1` | CLI版の生成（サーバーと同一ロジック・出力互換。普段はGUIで足りる） |
 | `scripts\Export-Library.ps1` | situations.json → library\*.md 再生成 |
 | `scripts\Import-Markdown.ps1` | Tentacle*.md 等 → situations.json 取り込み |
 | `scripts\Import-Characters.ps1` | キャラ\*.md → characters.json 取り込み |

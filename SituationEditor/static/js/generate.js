@@ -1,5 +1,5 @@
 'use strict';
-// シード解決・プロンプト合成はサーバー側 (server.py) が行う
+// シード解決・プロンプト合成はサーバー側 (app/recipes.py の resolve_jobs) が行う
 
 // サーバーへ生成を依頼し、進捗をポーリングして結果カードを表示する
 const fmtEta = s => s == null ? '' : ` 残り目安 ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;

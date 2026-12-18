@@ -1,6 +1,6 @@
 'use strict';
 // ============================================================
-// ギャラリー 📊 スコア・似た画像 (server.py の ImageScorer。/api/scores/*)
+// ギャラリー 📊 スコア・似た画像 (app/analysis/score.py の ImageScorer。/api/scores/*)
 // ============================================================
 const GAL_SCORE_KEY = 'situGalScore';
 let galGroupState = { sig: '', map: null, pending: '' };  // map: "src:path" -> {gid, rep, size, members[]}

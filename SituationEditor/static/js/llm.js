@@ -86,7 +86,7 @@ $('llmCheck').onclick = llmCheckConnection;
 //   本文を /api/llm/generate に送り data/llm/<kind>.md の "## system" の代わりに使う (未選択 = 標準)
 // 指示: 依頼の入力のうち LLM_INSTR_FIELDS の欄。instructions [{id, kind, name, input}] に名前を付けて登録でき、
 //   送信した指示はサーバーが llm_history.json に自動で残す。どちらも ① の「📚 前の指示を呼び出す」で入力欄に読み込む
-// LLM_INSTR_FIELDS は server.py の LLM_KINDS[kind]["instr"] と同じにすること
+// LLM_INSTR_FIELDS は app/llm/kinds.py の LLM_KINDS[kind]["instr"] と同じにすること
 const LLM_INSTR_FIELDS = { character: ['series', 'name', 'text'], outfit: ['text'], situation: ['text', 'frames', 'category'] };
 const llmInstrOf = (kind, input) => Object.fromEntries(LLM_INSTR_FIELDS[kind].map(k => [k, input?.[k] ?? (k === 'frames' ? 0 : '')]));
 function llmInstrSummary(kind, instr) {
