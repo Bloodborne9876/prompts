@@ -74,7 +74,7 @@ muse などのエージェントから操作するための MCP サーバー。`
 ## 技術スタック
 
 - **サーバー**: Python 3 / FastAPI / uvicorn
-- **フロントエンド**: バニラ HTML + JS (editor.html 1ファイル、フレームワークなし)
+- **フロントエンド**: バニラ HTML + JS (今は editor.html 1ファイル、フレームワークなし。分割予定: Issue #6)
 - **画像処理**: Pillow (PNG infotext 埋め込み)
 - **外部API**: 画像生成は ComfyUI (comfy-api-proxy 経由の Comfy API v2) か SD WebUI Forge Neo `/sdapi/v1/txt2img`
   LLM は OpenAI 互換の `/chat/completions` / `/models` (ローカル Strata / OpenRouter)
@@ -150,8 +150,9 @@ settings 以外はファイルが無ければ `DATA_DEFAULTS` の空の骨組み
 
 ## 開発ルール
 
-- `editor.html` は1ファイル完結。JS/CSS の分離やバンドラーは使わない
-- `server.py` も1ファイル完結。生成ロジックは `scripts/Invoke-Generate.ps1` と出力互換を維持する
+- 構成の方針は Issue #6 (https://github.com/Bloodborne9876/prompts/issues/6): server.py はモジュール + APIRouter、editor.html は index.html + static/css・js に分ける予定。新しい機能は大きなファイルに継ぎ足さず、別のファイル (モジュール / js) として足す。1 ファイルが 600〜800 行を超えたら分割を検討する。バンドラーは使わない
+- ロジックを変える変更と、移すだけの変更はコミットを分ける
+- 生成ロジックは `scripts/Invoke-Generate.ps1` と出力互換を維持する
 - データファイル (`data/*.json`) のスキーマを変える場合は GUI 側のロード/セーブも合わせて修正する
 - `output/` 配下は生成物なのでコミットしない
 - タグ辞書は `settings.json` の `tagsDir` が指すローカルパス (SD WebUI の tagcomplete 拡張) に依存
